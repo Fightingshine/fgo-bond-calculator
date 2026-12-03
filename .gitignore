@@ -1,0 +1,15 @@
+# Gradle / IDE / Build
+.gradle/
+build/
+*/build/
+.idea/
+*.iml
+.kotlin/
+captures/
+.cxx/
+
+# Local machine SDK & secrets
+local.properties
+*.jks
+*.keystore
+*.hprof
