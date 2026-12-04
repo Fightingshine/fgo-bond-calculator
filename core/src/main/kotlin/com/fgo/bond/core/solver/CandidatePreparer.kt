@@ -148,6 +148,12 @@ internal object CandidatePreparer {
         return projected.ifEmpty { listOf(0) }
     }
 
+    internal fun matchesQuestRestrictions(quest: QuestPhaseData, rawTraits: List<Int>): Boolean {
+        val restrictions = quest.restrictions.filter { it.type == "individuality" }
+        if (restrictions.isEmpty()) return true
+        return restrictions.all { RestrictionChecker.checkSvtIndiv(it.rangeType, it.targetVals, rawTraits) }
+    }
+
     private fun buildPositionCandidates(dataset: CompactBondDataset, quest: QuestPhaseData, formation: FormationSetup,
                                         option: BondSolverOption, account: UserAccountProfile?, freeServants: List<ServantData>,
                                         reference: ReleaseReference, relevantTraits: Set<Int>): List<PreparedPosition> {
@@ -161,6 +167,12 @@ internal object CandidatePreparer {
         } else emptySet()
         val groupedFree = freeServants.flatMap { servant ->
             BondReleaseRules.ascensionLimits(servant, releasedCostumes)
+                .filter { limit ->
+                    matchesQuestRestrictions(
+                        quest,
+                        BondReleaseRules.traits(dataset, servant, limit, quest.logicEventId, reference)
+                    )
+                }
                 .groupBy { limit -> servantVariantKey(dataset, quest, option, servant, limit, reference, relevantTraits, servant.id in grandEligibleSet) }
                 .values.map { limits -> servant to limits.first() }
         }.filter { it.first.id !in fixedServantIds }
@@ -175,6 +187,12 @@ internal object CandidatePreparer {
                     val servant = dataset.servants[input.servantId]
                     val limits = if (servant != null && option.searchFixedAscensions) {
                         BondReleaseRules.ascensionLimits(servant, releasedCostumes)
+                            .filter { limit ->
+                                matchesQuestRestrictions(
+                                    quest,
+                                    BondReleaseRules.traits(dataset, servant, limit, quest.logicEventId, reference)
+                                )
+                            }
                             .groupBy { limit -> servantVariantKey(dataset, quest, option, servant, limit, reference, relevantTraits, input.grandSvt) }
                             .values
                             .map { group -> if (input.limitCount in group) input.limitCount else group.first() }
@@ -257,7 +275,7 @@ internal object CandidatePreparer {
     }
 
     fun isFreeEffect(effect: BondEffectData) = effect.scope == BondEffectScope.TEAM && effect.wearerActIndiv.isEmpty() && effect.wearerRequiredIndiv == 0
-    fun isFlatFive(effects: List<BondEffectData>) = effects.all(::isFreeEffect) && effects.sumOf { it.rate } == kMinFreeCeBondRate && effects.sumOf { it.value } == 0
+    fun isFlatFive(effects: List<BondEffectData>) = BondFlatFiveRule.isFlatFiveEffects(effects)
 
     private fun mergeFreeVariants(variants: List<CandidateCe>, support: Boolean): List<CandidateCe> {
         val flatFive = variants.filter { isFlatFive(if (support) it.supportEffects else it.ownEffects) }

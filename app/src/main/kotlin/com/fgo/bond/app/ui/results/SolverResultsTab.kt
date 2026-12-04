@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.fgo.bond.app.ui.results
 
 import androidx.compose.animation.AnimatedVisibility
@@ -13,8 +15,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +52,7 @@ import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,7 +60,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,7 +73,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -78,30 +80,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fgo.bond.app.state.MainActions
 import com.fgo.bond.app.state.MainTab
 import com.fgo.bond.app.state.MainUiState
 import com.fgo.bond.app.state.SolverRunUiState
-import com.fgo.bond.app.ui.components.CraftEssenceFaceIcon
-import com.fgo.bond.app.ui.components.ServantFaceIcon
+import com.fgo.bond.app.ui.components.CraftEssenceBorderedCard
+import com.fgo.bond.app.ui.components.FivePercentBondCeCard
+import com.fgo.bond.app.ui.components.ServantBorderedCard
 import com.fgo.bond.core.model.AscensionRequirement
+import com.fgo.bond.core.model.BondEffectData
+import com.fgo.bond.core.model.BondEffectScope
 import com.fgo.bond.core.model.BondSolverOption
 import com.fgo.bond.core.model.BondSolverResult
 import com.fgo.bond.core.model.CandidateCesSummary
 import com.fgo.bond.core.model.CompactBondDataset
+import com.fgo.bond.core.model.CraftEssenceData
 import com.fgo.bond.core.model.FormationSetup
 import com.fgo.bond.core.model.HostConfig
 import com.fgo.bond.core.model.QuestPhaseData
 import com.fgo.bond.core.model.RecipientBondDetails
 import com.fgo.bond.core.model.RecipientCeBonus
 import com.fgo.bond.core.model.ServantData
+import com.fgo.bond.core.model.SolvedCe
 import com.fgo.bond.core.model.SolvedSlot
 import com.fgo.bond.core.model.SolvedTeam
 import com.fgo.bond.core.model.SolverPhase
 import com.fgo.bond.core.model.UserAccountProfile
+import com.fgo.bond.core.rules.BondEffectExtractor
+import com.fgo.bond.core.rules.BondFlatFiveRule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -109,8 +117,8 @@ import java.util.Locale
 
 private const val BOND_15_BONUS_RATE = 250
 private const val RESULTS_HELP_TEXT =
-    "默认最多保留 100 支候选队伍。其他可行或同分队伍可能被省略。证明仅覆盖经 <5% 自由礼装过滤与单类 5% 归并后的当前设置最高分，较低分队伍不做全局排名。\n\n" +
-        "点击任意非空槽位可查看羁绊加成明细、候选从者与可替换礼装。槽位底部的红色下划线表示该从者在此队伍中存在灵基限制。"
+    "默认最多保留 100 支候选队伍，按羁绊分段全部展示并自动合并自由位置互换与 5% 礼装等价的重复编队。证明仅覆盖经 <5% 自由礼装过滤与单类 5% 归并后的当前设置最高分，较低分分段供多方案对比。\n\n" +
+        "除手动固定槽位与助战外，自由从者与自由礼装均不限制具体装备位置（开启前排加成时标「前排」的从者放前排即可）。点击任意从者或礼装可查看加成明细与可替换候选，红线表示存在灵基限制。"
 
 private data class AscensionCacheKey(
     val teamSignature: String,
@@ -136,6 +144,25 @@ private data class SlotDetailRequest(
     val teamSignature: String,
     val slot: SolvedSlot
 )
+
+private sealed interface GroupedFreeCe {
+    val count: Int
+
+    data class FlatFive(
+        override val count: Int
+    ) : GroupedFreeCe
+
+    data class Specific(
+        val choice: SolvedCe,
+        val ce: CraftEssenceData?,
+        override val count: Int,
+        val effectLabel: String,
+        val candidateIds: List<Int>,
+        val variants: Map<Int, Boolean>,
+        val sortRate: Int,
+        val sortValue: Int
+    ) : GroupedFreeCe
+}
 
 private data class StatusPresentation(
     val icon: ImageVector,
@@ -189,43 +216,72 @@ fun SolverResultsTab(
     var showStatusDialog by remember { mutableStateOf(false) }
     var candidateCesDialogData by remember { mutableStateOf<CandidateCesSummary?>(null) }
     var selectedSlotRequest by remember { mutableStateOf<SlotDetailRequest?>(null) }
+    var selectedFreeCeInfo by remember { mutableStateOf<GroupedFreeCe?>(null) }
     var searchDetailsExpanded by remember { mutableStateOf(false) }
 
-    val orderedTeams = remember(result) {
-        val bestTeam = result?.best
-        val raw = when {
-            result == null || bestTeam == null -> emptyList()
-            result.candidates.isEmpty() -> listOf(bestTeam)
-            else -> result.candidates
-        }
-        raw.sortedByDescending { it.totalBond }
-            .mapIndexed { idx, team ->
-                RankedSolvedTeam(
-                    rank = idx + 1,
-                    team = team,
-                    signature = teamStableKey(team)
-                )
+    // 保留全部分段候选并按无固定位置语义去重（含 5% 礼装归并）
+    val orderedTeams = remember(result, activeQuest, activeOption, state.dataset) {
+        val raw = buildList<SolvedTeam> {
+            if (result != null) {
+                val best = result.best
+                if (result.candidates.isNotEmpty()) {
+                    addAll(result.candidates)
+                    if (best != null) {
+                        val bestKey = teamStableKey(best)
+                        if (result.candidates.none { teamStableKey(it) == bestKey }) {
+                            add(0, best)
+                        }
+                    }
+                } else if (best != null) {
+                    add(best)
+                }
             }
+        }
+        val sorted = raw.sortedByDescending { it.totalBond }
+        val seenVisualKeys = HashSet<String>(sorted.size)
+        val deduped = ArrayList<SolvedTeam>(sorted.size)
+        for (team in sorted) {
+            val visualKey = visualUnpinnedKey(
+                team = team,
+                quest = activeQuest,
+                option = activeOption,
+                dataset = state.dataset
+            )
+            if (seenVisualKeys.add(visualKey)) {
+                deduped.add(team)
+            }
+        }
+        deduped.mapIndexed { idx, team ->
+            RankedSolvedTeam(
+                rank = idx + 1,
+                team = team,
+                signature = teamStableKey(team)
+            )
+        }
     }
 
     val bestRawBond = result?.best?.totalBond ?: orderedTeams.firstOrNull()?.team?.totalBond
     val scoreGroups = remember(orderedTeams, result, bestRawBond) {
-        orderedTeams.groupBy { it.team.totalBond }.map { (rawBond, groupTeams) ->
-            val isBest = bestRawBond != null && rawBond == bestRawBond
-            val tieTotal = if (isBest && result != null) {
-                val sumCounts = result.tieGroupCounts.sum()
-                maxOf(sumCounts, result.ties.size, groupTeams.size)
-            } else {
-                null
+        orderedTeams
+            .groupBy { it.team.totalBond }
+            .entries
+            .sortedByDescending { it.key }
+            .map { (rawBond, groupTeams) ->
+                val isBest = bestRawBond != null && rawBond == bestRawBond
+                val tieTotal = if (isBest && result != null) {
+                    val sumCounts = result.tieGroupCounts.sum()
+                    maxOf(sumCounts, result.ties.size, groupTeams.size)
+                } else {
+                    null
+                }
+                ScoreBandGroup(
+                    rawTotalBond = rawBond,
+                    teams = groupTeams,
+                    isBestScore = isBest,
+                    totalTieCount = tieTotal,
+                    allTiesCollected = result?.allTiesCollected == true
+                )
             }
-            ScoreBandGroup(
-                rawTotalBond = rawBond,
-                teams = groupTeams,
-                isBestScore = isBest,
-                totalTieCount = tieTotal,
-                allTiesCollected = result?.allTiesCollected == true
-            )
-        }
     }
 
     val statusPresentation = remember(state.runState, state.solverPhase, result, state.solverError) {
@@ -239,11 +295,16 @@ fun SolverResultsTab(
 
     val showDiagnostics = state.isSolving || result != null
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         ResultsSummaryCard(
             quest = activeQuest,
             result = result,
             teamCount = orderedTeams.size,
+            bandCount = scoreGroups.size,
             teapotTimes = displayTeapotTimes,
             isSolving = state.isSolving,
             runState = state.runState,
@@ -257,7 +318,7 @@ fun SolverResultsTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            contentPadding = PaddingValues(bottom = 20.dp)
+            contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             if (showDiagnostics) {
                 item(key = "search_details") {
@@ -280,6 +341,7 @@ fun SolverResultsTab(
                     )
                 }
             } else {
+                // 展示所有羁绊分段（绝不折叠或仅限最优分段）
                 scoreGroups.forEach { group ->
                     item(key = "score_header_${group.rawTotalBond}") {
                         ScoreBandHeader(
@@ -311,6 +373,9 @@ fun SolverResultsTab(
                                     teamSignature = ranked.signature,
                                     slot = slot
                                 )
+                            },
+                            onFreeCeClick = { freeCe ->
+                                selectedFreeCeInfo = freeCe
                             }
                         )
                     }
@@ -331,9 +396,20 @@ fun SolverResultsTab(
     candidateCesDialogData?.let { cesSummary ->
         CandidateCesDialog(
             summary = cesSummary,
+            quest = activeQuest,
             dataset = state.dataset,
             hosts = state.hostConfig,
             onDismiss = { candidateCesDialogData = null }
+        )
+    }
+
+    selectedFreeCeInfo?.let { freeCe ->
+        FreeCeInfoDialog(
+            freeCe = freeCe,
+            quest = activeQuest,
+            dataset = state.dataset,
+            hosts = state.hostConfig,
+            onDismiss = { selectedFreeCeInfo = null }
         )
     }
 
@@ -361,6 +437,7 @@ private fun IdleResultsEmptyState(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -370,7 +447,7 @@ private fun IdleResultsEmptyState(
         ) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.size(64.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -395,7 +472,10 @@ private fun IdleResultsEmptyState(
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Button(onClick = onGoToTeam) {
+            Button(
+                onClick = onGoToTeam,
+                shape = RoundedCornerShape(20.dp)
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.Edit,
                     contentDescription = null,
@@ -413,6 +493,7 @@ private fun ResultsSummaryCard(
     quest: QuestPhaseData?,
     result: BondSolverResult?,
     teamCount: Int,
+    bandCount: Int,
     teapotTimes: Int,
     isSolving: Boolean,
     runState: SolverRunUiState,
@@ -436,7 +517,7 @@ private fun ResultsSummaryCard(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
             modifier = Modifier
@@ -511,7 +592,11 @@ private fun ResultsSummaryCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     val prefix = if (runState != SolverRunUiState.IDLE && (teamCount > 0 || result != null)) {
-                        "$teamCount 支队伍 · "
+                        if (bandCount > 1) {
+                            "$teamCount 支队伍（$bandCount 个分段）· "
+                        } else {
+                            "$teamCount 支队伍 · "
+                        }
                     } else {
                         ""
                     }
@@ -527,7 +612,8 @@ private fun ResultsSummaryCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = onCancel,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
                         Text(
@@ -618,7 +704,7 @@ private fun DiscreteFiveSegmentPulseBar(modifier: Modifier = Modifier) {
 
     Row(
         modifier = modifier.padding(top = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         for (i in 0 until 5) {
             val segmentColor = when (i) {
@@ -644,20 +730,20 @@ private fun SearchDetailsAccordion(
     onToggle: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    OutlinedCard(
+    Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = colorScheme.surface),
-        border = BorderStroke(1.dp, colorScheme.outlineVariant)
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onToggle)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -690,7 +776,7 @@ private fun SearchDetailsAccordion(
                         .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.55f))
                     Spacer(modifier = Modifier.height(2.dp))
 
                     val methodText = when {
@@ -866,7 +952,14 @@ private fun NoTeamsBodyState(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            FilledTonalButton(onClick = onGoToTeam) {
+            FilledTonalButton(
+                onClick = onGoToTeam,
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.primary
+                )
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.Edit,
                     contentDescription = null,
@@ -892,7 +985,7 @@ private fun ScoreBandHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -904,33 +997,38 @@ private fun ScoreBandHeader(
         Spacer(modifier = Modifier.width(8.dp))
         if (group.isBestScore) {
             Surface(
-                shape = RoundedCornerShape(4.dp),
+                shape = RoundedCornerShape(6.dp),
                 color = colorScheme.primaryContainer
             ) {
                 Text(
                     text = "最优分段",
                     style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
                     color = colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
         } else if (diffDisplay != 0) {
-            Text(
-                text = "较最优 ${formatInt(diffDisplay)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = colorScheme.onSurfaceVariant
-            )
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = colorScheme.surfaceVariant
+            ) {
+                Text(
+                    text = "较最高 ${formatInt(diffDisplay)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
         }
         Spacer(modifier = Modifier.weight(1f))
-        val countLabel = if (group.isBestScore && group.totalTieCount != null) {
+        val countLabel = if (group.isBestScore && group.totalTieCount != null &&
+            (group.totalTieCount > group.teams.size || !group.allTiesCollected)
+        ) {
             val plus = if (!group.allTiesCollected) "+" else ""
-            if (group.totalTieCount > group.teams.size || !group.allTiesCollected) {
-                "展示 ${group.teams.size} 队 / 同分 ${group.totalTieCount}$plus"
-            } else {
-                "本段 ${group.teams.size} 队（同分 ${group.totalTieCount}）"
-            }
+            "共 ${group.teams.size} 队 · 同分 ${group.totalTieCount}$plus"
         } else {
-            "本段 ${group.teams.size} 队"
+            "共 ${group.teams.size} 队"
         }
         Text(
             text = countLabel,
@@ -954,17 +1052,36 @@ private fun SolvedTeamCard(
     ascensionSemaphore: Semaphore,
     actions: MainActions,
     onApply: () -> Unit,
-    onSlotClick: (SolvedSlot) -> Unit
+    onSlotClick: (SolvedSlot) -> Unit,
+    onFreeCeClick: (GroupedFreeCe) -> Unit
 ) {
     val team = ranked.team
     val displaySlots = remember(team) {
-        team.previewSlots.ifEmpty { team.slots }
+        team.previewSlots.ifEmpty { team.slots }.sortedBy { it.position }
     }
-    val slotByPosition = remember(displaySlots) {
-        displaySlots.associateBy { it.position }
+
+    // 固定位：固定从者、助战位、或用户手动固定了礼装的槽位
+    val fixedSlots = remember(displaySlots) {
+        displaySlots.filter { it.fixedServant || it.isSupport || it.fixedEquip1 || it.fixedEquip3 }
     }
-    val hasAnyEquip3 = remember(displaySlots) {
-        displaySlots.any { it.equip3 != null }
+
+    // 自由从者：所有非助战、非固定从者且已分配从者的槽位
+    val freeServantSlots = remember(displaySlots, option.frontlineBonus) {
+        val list = displaySlots.filter { !it.isSupport && !it.fixedServant && it.servantId != null }
+        if (option.frontlineBonus) {
+            list.sortedWith(compareBy<SolvedSlot> { if (it.position < 3) 0 else 1 }.thenBy { it.position })
+        } else {
+            list
+        }
+    }
+
+    // 自由礼装：所有自有槽位上由求解器自动分配的 equip1 与（冠位开启时的）equip3
+    val groupedFreeCes = remember(displaySlots, quest, dataset) {
+        groupFreeCraftEssences(
+            slots = displaySlots,
+            quest = quest,
+            dataset = dataset
+        )
     }
 
     val displayScore = team.totalBond * teapotTimes
@@ -972,55 +1089,57 @@ private fun SolvedTeamCard(
     val teamBaseBond = (quest?.bond ?: 0) * ownSlotsCount
     val multiplierText = formatMultiplier(displayScore, teamBaseBond)
     val maxCostText = if (result.maxCost == Int.MAX_VALUE) "∞" else result.maxCost.toString()
+    val baseDisplayBond = (quest?.bond ?: 0) * teapotTimes
+    val hasFrontlineFree = option.frontlineBonus && freeServantSlots.any { it.position < 3 }
+
+    val colorScheme = MaterialTheme.colorScheme
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 卡片头部：排名 + 总羁绊 + COST + 应用到编队按钮
+            // (a) 卡片头部：#排名 + 总羁绊 + 倍率 + COST + Chaldea 色调「应用到编队」胶囊按钮
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 2.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant
+                            shape = RoundedCornerShape(5.dp),
+                            color = colorScheme.surfaceVariant
                         ) {
                             Text(
                                 text = "#${ranked.rank}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                color = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = formatInt(displayScore),
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = colorScheme.onSurface
                         )
                         if (multiplierText != null) {
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = multiplierText,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -1028,14 +1147,19 @@ private fun SolvedTeamCard(
                     Text(
                         text = "COST ${team.totalCost}/$maxCostText",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant
                     )
                 }
 
                 FilledTonalButton(
                     onClick = onApply,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    modifier = Modifier.height(32.dp)
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colorScheme.secondaryContainer,
+                        contentColor = colorScheme.primary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier.height(34.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Check,
@@ -1045,46 +1169,93 @@ private fun SolvedTeamCard(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "应用到编队",
-                        style = MaterialTheme.typography.labelMedium
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
 
-            // 6 槽横向预览 + 底部 2 行数值 + 灵基限制红线
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val spacing = 3.dp
-                val slotWidth = (maxWidth - spacing * 5) / 6f
-                val svtSize = (slotWidth - 2.dp).coerceIn(30.dp, 54.dp)
-                val ceSize = (svtSize * 0.78f).coerceIn(24.dp, 42.dp)
-                val equip3Size = (svtSize * 0.68f).coerceIn(22.dp, 36.dp)
-                val baseDisplayBond = (quest?.bond ?: 0) * teapotTimes
+            // (b) 固定位区域（如有固定从者 / 助战 / 固定礼装）
+            if (fixedSlots.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TeamSectionLabel(text = "固定位")
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        fixedSlots.forEach { slot ->
+                            FixedSlotTile(
+                                team = team,
+                                teamSignature = ranked.signature,
+                                slot = slot,
+                                quest = quest,
+                                formation = formation,
+                                dataset = dataset,
+                                hosts = hosts,
+                                baseDisplayBond = baseDisplayBond,
+                                teapotTimes = teapotTimes,
+                                ascensionCache = ascensionCache,
+                                ascensionSemaphore = ascensionSemaphore,
+                                actions = actions,
+                                onSlotClick = onSlotClick
+                            )
+                        }
+                    }
+                }
+            }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    for (pos in 0 until 6) {
-                        val slot = slotByPosition[pos]
-                        TeamSlotPreviewColumn(
-                            team = team,
-                            teamSignature = ranked.signature,
-                            slot = slot,
-                            formation = formation,
-                            dataset = dataset,
-                            hosts = hosts,
-                            svtSize = svtSize,
-                            ceSize = ceSize,
-                            equip3Size = equip3Size,
-                            hasAnyEquip3 = hasAnyEquip3,
-                            baseDisplayBond = baseDisplayBond,
-                            teapotTimes = teapotTimes,
-                            ascensionCache = ascensionCache,
-                            ascensionSemaphore = ascensionSemaphore,
-                            actions = actions,
-                            onSlotClick = onSlotClick,
-                            modifier = Modifier.weight(1f)
-                        )
+            // (c) 自由从者区域（不限位置，前排加成开启时标注前排）
+            if (freeServantSlots.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TeamSectionLabel(
+                        text = if (hasFrontlineFree) {
+                            "自由从者（标「前排」者放前排吃+20%）"
+                        } else {
+                            "自由从者（不限位置）"
+                        }
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        freeServantSlots.forEach { slot ->
+                            FreeServantTile(
+                                team = team,
+                                teamSignature = ranked.signature,
+                                slot = slot,
+                                showFrontlineBadge = option.frontlineBonus && slot.position < 3,
+                                dataset = dataset,
+                                hosts = hosts,
+                                baseDisplayBond = baseDisplayBond,
+                                teapotTimes = teapotTimes,
+                                ascensionCache = ascensionCache,
+                                ascensionSemaphore = ascensionSemaphore,
+                                actions = actions,
+                                onSlotClick = onSlotClick
+                            )
+                        }
+                    }
+                }
+            }
+
+            // (d) 自由礼装区域（任意分配给空礼装槽，所有无条件 +5% 礼装归并显示为「5%加成」）
+            if (groupedFreeCes.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TeamSectionLabel(text = "自由礼装（任意分配给空礼装槽）")
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        groupedFreeCes.forEach { freeCe ->
+                            FreeCeTile(
+                                freeCe = freeCe,
+                                hosts = hosts,
+                                onClick = { onFreeCeClick(freeCe) }
+                            )
+                        }
                     }
                 }
             }
@@ -1093,35 +1264,441 @@ private fun SolvedTeamCard(
 }
 
 @Composable
-private fun TeamSlotPreviewColumn(
+private fun TeamSectionLabel(text: String) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(10.dp)
+                .clip(RoundedCornerShape(1.5.dp))
+                .background(colorScheme.primary.copy(alpha = 0.7f))
+        )
+        Text(
+            text = text,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun FixedSlotTile(
     team: SolvedTeam,
     teamSignature: String,
-    slot: SolvedSlot?,
+    slot: SolvedSlot,
+    quest: QuestPhaseData?,
     formation: FormationSetup,
     dataset: CompactBondDataset?,
     hosts: HostConfig,
-    svtSize: Dp,
-    ceSize: Dp,
-    equip3Size: Dp,
-    hasAnyEquip3: Boolean,
     baseDisplayBond: Int,
     teapotTimes: Int,
     ascensionCache: SnapshotStateMap<AscensionCacheKey, AscensionRequirement>,
     ascensionSemaphore: Semaphore,
     actions: MainActions,
-    onSlotClick: (SolvedSlot) -> Unit,
-    modifier: Modifier = Modifier
+    onSlotClick: (SolvedSlot) -> Unit
 ) {
-    val isOwnServant = slot != null && !slot.isSupport && slot.servantId != null
-    val isNonEmpty = slot != null && (slot.isSupport || slot.servantId != null || slot.equip1 != null || slot.equip3 != null)
+    val colorScheme = MaterialTheme.colorScheme
+    val isOwnFixedServant = !slot.isSupport && slot.fixedServant && slot.servantId != null
 
-    val cacheKey = if (isOwnServant) {
-        AscensionCacheKey(teamSignature, slot.position)
-    } else {
-        null
+    val restricted = rememberSlotAscensionRestricted(
+        team = team,
+        teamSignature = teamSignature,
+        slot = slot,
+        enabled = isOwnFixedServant,
+        ascensionCache = ascensionCache,
+        ascensionSemaphore = ascensionSemaphore,
+        actions = actions
+    )
+
+    val displayServant = remember(slot, formation, dataset) {
+        when {
+            slot.isSupport -> {
+                val formSlot = formation.slots.getOrNull(slot.position)
+                val dispId = formSlot?.dispServantId ?: formSlot?.servantId
+                dispId?.let { dataset?.servants?.get(it) }
+            }
+            slot.fixedServant && slot.servantId != null -> {
+                val dispId = formation.slots.getOrNull(slot.position)?.dispServantId
+                dispId?.let { dataset?.servants?.get(it) } ?: dataset?.servants?.get(slot.servantId)
+            }
+            else -> null
+        }
     }
 
-    if (cacheKey != null && slot != null) {
+    // 固定位附带的礼装：
+    // - 助战位：展示助战槽位的 equip1 与（冠位时）equip3（助战礼装遵循独立的助战加成规则，如满破午茶 +15%）
+    // - 自有固定位：仅展示用户手动固定的礼装（未固定的求解器礼装归入下方「自由礼装」池）
+    val attachedCes = remember(slot) {
+        buildList {
+            if (slot.isSupport) {
+                slot.equip1?.let { add(AttachedSlotCe(choice = it, fixed = slot.fixedEquip1, isGrandCe = false)) }
+                if (slot.enableGrand) {
+                    slot.equip3?.let { add(AttachedSlotCe(choice = it, fixed = slot.fixedEquip3, isGrandCe = true)) }
+                }
+            } else {
+                val eq1 = slot.equip1
+                if (slot.fixedEquip1 && eq1 != null) {
+                    add(AttachedSlotCe(choice = eq1, fixed = true, isGrandCe = false))
+                }
+                val eq3 = slot.equip3
+                if (slot.fixedEquip3 && slot.enableGrand && eq3 != null) {
+                    add(AttachedSlotCe(choice = eq3, fixed = true, isGrandCe = true))
+                }
+            }
+        }
+    }
+
+    val headerTag = remember(slot) {
+        buildList {
+            add("#${slot.position + 1}")
+            if (slot.isSupport) add("助战")
+            if (slot.enableGrand) add("冠")
+            if (!slot.isSupport && !slot.fixedServant) add("固定礼装")
+        }.joinToString(" ")
+    }
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = colorScheme.surfaceContainer,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onSlotClick(slot) }
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = headerTag,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (slot.isSupport || slot.enableGrand) colorScheme.primary else colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                if (slot.isSupport || slot.fixedServant) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        ServantBorderedCard(
+                            servant = displayServant,
+                            hosts = hosts,
+                            modifier = Modifier.width(50.dp),
+                            isGrand = slot.enableGrand,
+                            isSupport = slot.isSupport
+                        )
+                        if (isOwnFixedServant) {
+                            SlotBondReadout(
+                                slot = slot,
+                                baseDisplayBond = baseDisplayBond,
+                                teapotTimes = teapotTimes,
+                                restricted = restricted,
+                                modifier = Modifier.width(52.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (attachedCes.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        attachedCes.forEach { attached ->
+                            val ce = dataset?.craftEssences?.get(attached.choice.id)
+                            val showAsFlatFive = !attached.fixed &&
+                                isFlatFiveCe(ce, attached.choice.limitBreak, quest, isSupport = slot.isSupport)
+                            val caption = if (showAsFlatFive) {
+                                "5%加成"
+                            } else {
+                                formatCeShortEffect(
+                                    ce = ce,
+                                    limitBreak = attached.choice.limitBreak,
+                                    quest = quest,
+                                    isSupport = slot.isSupport
+                                ).ifBlank { if (attached.isGrandCe) "冠位礼装" else "礼装" }
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.width(44.dp)
+                            ) {
+                                if (showAsFlatFive) {
+                                    FivePercentBondCeCard(
+                                        modifier = Modifier.width(42.dp)
+                                    )
+                                } else {
+                                    CraftEssenceBorderedCard(
+                                        ce = ce,
+                                        hosts = hosts,
+                                        modifier = Modifier.width(42.dp),
+                                        limitBreak = attached.choice.limitBreak,
+                                        badgeText = if (attached.isGrandCe) "冠" else null
+                                    )
+                                }
+                                Text(
+                                    text = caption,
+                                    fontSize = 9.sp,
+                                    lineHeight = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class AttachedSlotCe(
+    val choice: SolvedCe,
+    val fixed: Boolean,
+    val isGrandCe: Boolean
+)
+
+@Composable
+private fun FreeServantTile(
+    team: SolvedTeam,
+    teamSignature: String,
+    slot: SolvedSlot,
+    showFrontlineBadge: Boolean,
+    dataset: CompactBondDataset?,
+    hosts: HostConfig,
+    baseDisplayBond: Int,
+    teapotTimes: Int,
+    ascensionCache: SnapshotStateMap<AscensionCacheKey, AscensionRequirement>,
+    ascensionSemaphore: Semaphore,
+    actions: MainActions,
+    onSlotClick: (SolvedSlot) -> Unit
+) {
+    val restricted = rememberSlotAscensionRestricted(
+        team = team,
+        teamSignature = teamSignature,
+        slot = slot,
+        enabled = !slot.isSupport && slot.servantId != null,
+        ascensionCache = ascensionCache,
+        ascensionSemaphore = ascensionSemaphore,
+        actions = actions
+    )
+
+    val servant = slot.servantId?.let { dataset?.servants?.get(it) }
+    val extraCount = (slot.servantCandidates.size - 1).coerceAtLeast(0)
+    val badgeText = if (extraCount > 0) "+$extraCount" else null
+
+    Column(
+        modifier = Modifier
+            .width(54.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .clickable { onSlotClick(slot) }
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Box(modifier = Modifier.width(52.dp)) {
+            ServantBorderedCard(
+                servant = servant,
+                hosts = hosts,
+                modifier = Modifier.fillMaxWidth(),
+                badgeText = badgeText,
+                isGrand = slot.enableGrand,
+                isSupport = false
+            )
+            if (showFrontlineBadge) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .background(
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
+                            shape = RoundedCornerShape(topStart = 4.dp, bottomEnd = 4.dp)
+                        )
+                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = "前排",
+                        color = Color.White,
+                        fontSize = 8.5.sp,
+                        lineHeight = 9.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        SlotBondReadout(
+            slot = slot,
+            baseDisplayBond = baseDisplayBond,
+            teapotTimes = teapotTimes,
+            restricted = restricted,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun FreeCeTile(
+    freeCe: GroupedFreeCe,
+    hosts: HostConfig,
+    onClick: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .width(52.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        when (freeCe) {
+            is GroupedFreeCe.FlatFive -> {
+                FivePercentBondCeCard(
+                    modifier = Modifier.width(48.dp),
+                    count = freeCe.count
+                )
+                Text(
+                    text = "5%加成",
+                    fontSize = 9.5.sp,
+                    lineHeight = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            is GroupedFreeCe.Specific -> {
+                CraftEssenceBorderedCard(
+                    ce = freeCe.ce,
+                    hosts = hosts,
+                    modifier = Modifier.width(48.dp),
+                    limitBreak = freeCe.choice.limitBreak,
+                    badgeText = if (freeCe.count > 1) "×${freeCe.count}" else null
+                )
+                if (freeCe.effectLabel.isNotBlank()) {
+                    Text(
+                        text = freeCe.effectLabel,
+                        fontSize = 9.5.sp,
+                        lineHeight = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Text(
+                    text = freeCe.ce?.let { it.nameCn.ifBlank { it.name } } ?: "#${freeCe.choice.id}",
+                    fontSize = 8.5.sp,
+                    lineHeight = 10.5.sp,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlotBondReadout(
+    slot: SolvedSlot,
+    baseDisplayBond: Int,
+    teapotTimes: Int,
+    restricted: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val totalDisplay = slot.bond * teapotTimes
+    val deltaDisplay = if (totalDisplay == 0) 0 else totalDisplay - baseDisplayBond
+    val deltaText = if (deltaDisplay >= 0) "+$deltaDisplay" else "$deltaDisplay"
+    val totalText = "$totalDisplay"
+    val deltaFontSize = if (deltaText.length >= 6) 8.5.sp else 9.5.sp
+    val totalFontSize = if (totalText.length >= 6) 9.5.sp else 10.5.sp
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(
+                if (restricted) {
+                    MaterialTheme.colorScheme.error.copy(alpha = 0.09f)
+                } else {
+                    Color.Transparent
+                }
+            )
+            .padding(top = 1.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = deltaText,
+            fontSize = deltaFontSize,
+            lineHeight = 12.sp,
+            color = if (deltaDisplay > 0) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip
+        )
+        Text(
+            text = totalText,
+            fontSize = totalFontSize,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip
+        )
+        if (restricted) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp)
+                    .height(2.5.dp)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(MaterialTheme.colorScheme.error)
+            )
+        } else {
+            Spacer(modifier = Modifier.height(3.dp))
+        }
+    }
+}
+
+@Composable
+private fun rememberSlotAscensionRestricted(
+    team: SolvedTeam,
+    teamSignature: String,
+    slot: SolvedSlot,
+    enabled: Boolean,
+    ascensionCache: SnapshotStateMap<AscensionCacheKey, AscensionRequirement>,
+    ascensionSemaphore: Semaphore,
+    actions: MainActions
+): Boolean {
+    val cacheKey = if (enabled) AscensionCacheKey(teamSignature, slot.position) else null
+    if (cacheKey != null) {
         LaunchedEffect(cacheKey, ascensionCache) {
             if (cacheKey !in ascensionCache) {
                 val loaded = try {
@@ -1139,157 +1716,7 @@ private fun TeamSlotPreviewColumn(
             }
         }
     }
-
-    val ascensionReq = cacheKey?.let { ascensionCache[it] }
-    val restricted = ascensionReq?.restricted == true
-
-    val displayServant = remember(slot, formation, dataset) {
-        if (slot == null || slot.isSupport || slot.servantId == null) {
-            null
-        } else {
-            val dispId = if (slot.fixedServant) {
-                formation.slots.getOrNull(slot.position)?.dispServantId
-            } else {
-                null
-            }
-            dispId?.let { dataset?.servants?.get(it) } ?: dataset?.servants?.get(slot.servantId)
-        }
-    }
-
-    val equip1Ce = slot?.equip1?.let { dataset?.craftEssences?.get(it.id) }
-    val equip3Ce = slot?.equip3?.let { dataset?.craftEssences?.get(it.id) }
-    val svtBadge = if (isOwnServant && slot.servantCandidates.size > 1) {
-        "+${slot.servantCandidates.size - 1}"
-    } else {
-        null
-    }
-
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .then(
-                if (isNonEmpty) {
-                    Modifier.clickable { onSlotClick(slot) }
-                } else {
-                    Modifier
-                }
-            )
-            .padding(vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        // 从者头像（含助战 / 冠位 / +N 同类候选角标）
-        ServantFaceIcon(
-            servant = displayServant,
-            hosts = hosts,
-            size = svtSize,
-            badgeText = svtBadge,
-            isGrand = slot?.enableGrand == true,
-            isSupport = slot?.isSupport == true,
-            modifier = if (isNonEmpty) Modifier else Modifier.alpha(0.38f)
-        )
-
-        // 主礼装 equip1
-        CraftEssenceFaceIcon(
-            ce = equip1Ce,
-            hosts = hosts,
-            size = ceSize,
-            limitBreak = slot?.equip1?.limitBreak ?: true,
-            emptyLabel = if (isNonEmpty) "无" else "—",
-            modifier = if (equip1Ce != null || isNonEmpty) Modifier else Modifier.alpha(0.38f)
-        )
-
-        // 冠位礼装 equip3（仅当该队存在 equip3 时预留此行）
-        if (hasAnyEquip3) {
-            val slotEquip3 = slot?.equip3
-            if (slotEquip3 != null) {
-                CraftEssenceFaceIcon(
-                    ce = equip3Ce,
-                    hosts = hosts,
-                    size = equip3Size,
-                    limitBreak = slotEquip3.limitBreak,
-                    emptyLabel = "冠"
-                )
-            } else {
-                Spacer(modifier = Modifier.height(equip3Size))
-            }
-        }
-
-        // 底部 2 行羁绊数值 + 灵基限制红线
-        if (!isOwnServant) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(28.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "–",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            val totalDisplay = slot.bond * teapotTimes
-            val deltaDisplay = if (totalDisplay == 0) 0 else totalDisplay - baseDisplayBond
-            val deltaText = if (deltaDisplay >= 0) "+$deltaDisplay" else "$deltaDisplay"
-            val totalText = "$totalDisplay"
-            val deltaFontSize = if (deltaText.length >= 6) 8.5.sp else 9.5.sp
-            val totalFontSize = if (totalText.length >= 6) 9.5.sp else 10.5.sp
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(
-                        if (restricted) {
-                            MaterialTheme.colorScheme.error.copy(alpha = 0.09f)
-                        } else {
-                            Color.Transparent
-                        }
-                    )
-                    .padding(top = 1.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = deltaText,
-                    fontSize = deltaFontSize,
-                    lineHeight = 12.sp,
-                    color = if (deltaDisplay > 0) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip
-                )
-                Text(
-                    text = totalText,
-                    fontSize = totalFontSize,
-                    lineHeight = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip
-                )
-                if (restricted) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 2.dp)
-                            .height(2.5.dp)
-                            .clip(RoundedCornerShape(1.5.dp))
-                            .background(MaterialTheme.colorScheme.error)
-                    )
-                } else {
-                    Spacer(modifier = Modifier.height(4.5.dp))
-                }
-            }
-        }
-    }
+    return cacheKey?.let { ascensionCache[it]?.restricted } == true
 }
 
 @Composable
@@ -1311,6 +1738,7 @@ private fun StatusDetailsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("求解状态说明") },
         text = {
             Column(
@@ -1335,8 +1763,178 @@ private fun StatusDetailsDialog(
 }
 
 @Composable
+private fun FreeCeInfoDialog(
+    freeCe: GroupedFreeCe,
+    quest: QuestPhaseData?,
+    dataset: CompactBondDataset?,
+    hosts: HostConfig,
+    onDismiss: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colorScheme.surface,
+        title = {
+            when (freeCe) {
+                is GroupedFreeCe.FlatFive -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FivePercentBondCeCard(
+                            modifier = Modifier.width(40.dp),
+                            count = freeCe.count
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "5%加成",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (freeCe.count > 1) {
+                                    "自由礼装 · 共需 ${freeCe.count} 张"
+                                } else {
+                                    "自由礼装 · 任意 +5% 礼装"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                is GroupedFreeCe.Specific -> {
+                    val ceName = freeCe.ce?.let { it.nameCn.ifBlank { it.name } } ?: "礼装 #${freeCe.choice.id}"
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CraftEssenceBorderedCard(
+                            ce = freeCe.ce,
+                            hosts = hosts,
+                            modifier = Modifier.width(40.dp),
+                            limitBreak = freeCe.choice.limitBreak,
+                            badgeText = if (freeCe.count > 1) "×${freeCe.count}" else null
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = ceName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = buildList {
+                                    add(if (freeCe.choice.limitBreak) "满破" else "普通")
+                                    if (freeCe.count > 1) add("共 ${freeCe.count} 张")
+                                    freeCe.ce?.let { add("COST ${it.cost}") }
+                                }.joinToString(" · "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when (freeCe) {
+                    is GroupedFreeCe.FlatFive -> {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        ) {
+                            Text(
+                                text = "任意无条件 +5% 羁绊加成礼装（如满破午茶、满破芙尔摩斯、满破风雅等，已归为一类计算）。\n\n可任意分配给队伍中未固定礼装的空余礼装槽位，不限制具体装备位置。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    is GroupedFreeCe.Specific -> {
+                        val effects = remember(freeCe.ce, freeCe.choice, quest) {
+                            extractCeEffects(freeCe.ce, freeCe.choice.limitBreak, quest, isSupport = false)
+                        }
+                        if (effects.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "羁绊加成效果",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colorScheme.onSurface
+                                )
+                                effects.forEach { effect ->
+                                    val targetGroups = if (effect.targetOrAll.isNotEmpty()) {
+                                        effect.targetOrAll
+                                    } else {
+                                        listOf(effect.targetPartial)
+                                    }
+                                    val traitText = formatTraitGroups(dataset, targetGroups)
+                                    val scopeText = if (effect.scope == BondEffectScope.SELF) "装备者自身" else "全队"
+                                    DetailKeyValueRow(
+                                        title = if (traitText.isNotBlank()) "$scopeText · $traitText" else "$scopeText（无特性限制）",
+                                        value = formatRateAndValue(effect.rate, effect.value),
+                                        highlightValue = true
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                        ) {
+                            Text(
+                                text = "该礼装为自由礼装，可任意分配给队伍中未固定的空礼装槽位。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+
+                        val replaceable = freeCe.candidateIds.distinct()
+                        if (replaceable.size > 1) {
+                            HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            ReplaceableCeGridSection(
+                                title = "可替换等效礼装",
+                                currentCeId = freeCe.choice.id,
+                                currentLimitBreak = freeCe.choice.limitBreak,
+                                candidateIds = replaceable,
+                                variants = freeCe.variants,
+                                isFixed = false,
+                                isSupport = false,
+                                quest = quest,
+                                dataset = dataset,
+                                hosts = hosts
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("关闭")
+            }
+        }
+    )
+}
+
+@Composable
 private fun CandidateCesDialog(
     summary: CandidateCesSummary,
+    quest: QuestPhaseData?,
     dataset: CompactBondDataset?,
     hosts: HostConfig,
     onDismiss: () -> Unit
@@ -1345,8 +1943,17 @@ private fun CandidateCesDialog(
         summary.limited.isNotEmpty() ||
         summary.repeatable.isNotEmpty()
 
+    val (flatFiveRepeatable, otherRepeatable) = remember(summary.repeatable, quest, dataset) {
+        summary.repeatable.partition { ceId ->
+            val ce = dataset?.craftEssences?.get(ceId)
+            isFlatFiveCe(ce, limitBreak = true, quest = quest, isSupport = false) ||
+                isFlatFiveCe(ce, limitBreak = false, quest = quest, isSupport = false)
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("候选礼装") },
         text = {
             Column(
@@ -1361,7 +1968,7 @@ private fun CandidateCesDialog(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                 ) {
                     Text(
-                        text = "自由候选规则：无条件全体 +5% 自由礼装统一归并为一类，自动跳过 <5% 的自由礼装（手动固定礼装不受此限制）。",
+                        text = "自由候选规则：无条件全体 +5% 自由礼装统一归并为一类（「5%加成」），自动跳过 <5% 的自由礼装（手动固定礼装不受此限制）。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(10.dp)
@@ -1388,7 +1995,7 @@ private fun CandidateCesDialog(
                     if (summary.limited.isNotEmpty()) {
                         CandidateCeGroupSection(
                             title = "受限礼装（${summary.limited.size}）",
-                            subtitle = "单张唯一或同家族限带 1 张（如午茶、英灵肖像、FSN 礼装）",
+                            subtitle = "单张唯一或同家族限带 1 张（如午餐、英灵肖像、FSN 礼装）",
                             ceIds = summary.limited,
                             badgeOverlay = null,
                             dataset = dataset,
@@ -1396,14 +2003,63 @@ private fun CandidateCesDialog(
                         )
                     }
                     if (summary.repeatable.isNotEmpty()) {
-                        CandidateCeGroupSection(
-                            title = "可重复自由礼装（${summary.repeatable.size}）",
-                            subtitle = "可无限重复（∞）；无条件 +5% 已归并为一类，并跳过 <5%",
-                            ceIds = summary.repeatable,
-                            badgeOverlay = "∞",
-                            dataset = dataset,
-                            hosts = hosts
-                        )
+                        val repeatableDisplayCount = otherRepeatable.size + if (flatFiveRepeatable.isNotEmpty()) 1 else 0
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "可重复自由礼装（$repeatableDisplayCount）",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "可无限重复（∞）；无条件 +5% 已归并为一类，并跳过 <5%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (flatFiveRepeatable.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        FivePercentBondCeCard(
+                                            modifier = Modifier.width(44.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "5%加成（所有无条件 5% 礼装归为一类）",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = "包含 ${flatFiveRepeatable.size} 张无条件 +5% 礼装，结果中统一显示为「5%加成」",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (otherRepeatable.isNotEmpty()) {
+                                CandidateCeGridRows(
+                                    ceIds = otherRepeatable,
+                                    badgeOverlay = "∞",
+                                    dataset = dataset,
+                                    hosts = hosts
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1440,62 +2096,56 @@ private fun CandidateCeGroupSection(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        val rows = remember(ceIds) { ceIds.chunked(4) }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            rows.forEach { rowIds ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rowIds.forEach { ceId ->
-                        val ce = dataset?.craftEssences?.get(ceId)
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box {
-                                CraftEssenceFaceIcon(
-                                    ce = ce,
-                                    hosts = hosts,
-                                    size = 46.dp,
-                                    limitBreak = true,
-                                    emptyLabel = "#$ceId"
-                                )
-                                if (!badgeOverlay.isNullOrBlank()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopStart)
-                                            .background(
-                                                color = Color(0xCC111318),
-                                                shape = RoundedCornerShape(bottomEnd = 4.dp)
-                                            )
-                                            .padding(horizontal = 3.dp, vertical = 0.5.dp)
-                                    ) {
-                                        Text(
-                                            text = badgeOverlay,
-                                            color = Color.White,
-                                            fontSize = 9.sp,
-                                            lineHeight = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = ce?.let { it.nameCn.ifBlank { it.name } } ?: "#$ceId",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                        }
+        CandidateCeGridRows(
+            ceIds = ceIds,
+            badgeOverlay = badgeOverlay,
+            dataset = dataset,
+            hosts = hosts
+        )
+    }
+}
+
+@Composable
+private fun CandidateCeGridRows(
+    ceIds: List<Int>,
+    badgeOverlay: String?,
+    dataset: CompactBondDataset?,
+    hosts: HostConfig
+) {
+    val rows = remember(ceIds) { ceIds.chunked(4) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEach { rowIds ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rowIds.forEach { ceId ->
+                    val ce = dataset?.craftEssences?.get(ceId)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        CraftEssenceBorderedCard(
+                            ce = ce,
+                            hosts = hosts,
+                            modifier = Modifier.width(46.dp),
+                            limitBreak = true,
+                            badgeText = badgeOverlay
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = ce?.let { it.nameCn.ifBlank { it.name } } ?: "#$ceId",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
                     }
-                    repeat(4 - rowIds.size) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
+                }
+                repeat(4 - rowIds.size) {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -1520,11 +2170,16 @@ private fun SlotDetailDialog(
     val isOwnServant = !slot.isSupport && slot.servantId != null
 
     val targetSvt = slot.servantId?.let { dataset?.servants?.get(it) }
-    val formSvt = (if (slot.fixedServant) {
-        formation.slots.getOrNull(slot.position)?.dispServantId?.let { dataset?.servants?.get(it) }
-    } else {
-        null
-    }) ?: targetSvt
+    val formSvt = when {
+        slot.isSupport -> {
+            val formSlot = formation.slots.getOrNull(slot.position)
+            (formSlot?.dispServantId ?: formSlot?.servantId)?.let { dataset?.servants?.get(it) }
+        }
+        slot.fixedServant -> {
+            formation.slots.getOrNull(slot.position)?.dispServantId?.let { dataset?.servants?.get(it) } ?: targetSvt
+        }
+        else -> targetSvt
+    }
     val ownedSvt = if (isOwnServant && slot.servantId != null) {
         account?.ownedServants?.get(slot.servantId)
     } else {
@@ -1573,7 +2228,11 @@ private fun SlotDetailDialog(
         else -> "槽位 #${slot.position + 1}"
     }
     val subtitleMeta = buildList {
-        add("位置 #${slot.position + 1}")
+        if (slot.fixedServant || slot.isSupport) {
+            add("固定位置 #${slot.position + 1}")
+        } else {
+            add(if (slot.position < 3) "自由从者 · 前排位" else "自由从者 · 不限位置")
+        }
         if (slot.isSupport) add("助战")
         if (slot.enableGrand) add("冠位")
         val slotLimitCount = slot.limitCount
@@ -1589,15 +2248,16 @@ private fun SlotDetailDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                ServantFaceIcon(
+                ServantBorderedCard(
                     servant = formSvt,
                     hosts = hosts,
-                    size = 40.dp,
+                    modifier = Modifier.width(42.dp),
                     isGrand = slot.enableGrand,
                     isSupport = slot.isSupport
                 )
@@ -1641,7 +2301,7 @@ private fun SlotDetailDialog(
                             value = formatInt(questBond)
                         )
                         DetailKeyValueRow(
-                            title = "该槽总羁绊",
+                            title = "该从者总羁绊",
                             value = buildString {
                                 append(formatInt(totalDisplayBond))
                                 if (bondMultiplier != null) {
@@ -1718,6 +2378,7 @@ private fun SlotDetailDialog(
                     BondDetailsBreakdownSection(
                         details = currentDetails,
                         displaySlots = displaySlots,
+                        quest = quest,
                         dataset = dataset,
                         hosts = hosts,
                         teapotTimes = teapotTimes
@@ -1837,12 +2498,40 @@ private fun AscensionRequirementSection(
 private fun BondDetailsBreakdownSection(
     details: RecipientBondDetails,
     displaySlots: List<SolvedSlot>,
+    quest: QuestPhaseData?,
     dataset: CompactBondDataset?,
     hosts: HostConfig,
     teapotTimes: Int
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val maxCap = dataset?.maxFriendShipUpRatio ?: 5000
+
+    // 逐条判定每条礼装加成来源是否来自用户手动固定的礼装（区分同槽主礼装与冠位礼装）
+    val bonusFixedFlags = remember(details.craftEssences, displaySlots) {
+        val remainingFixed = HashMap<Pair<Int, SolvedCe>, Int>()
+        for (slot in displaySlots) {
+            val eq1 = slot.equip1
+            if (slot.fixedEquip1 && eq1 != null) {
+                val key = slot.position to eq1
+                remainingFixed[key] = (remainingFixed[key] ?: 0) + 1
+            }
+            val eq3 = slot.equip3
+            if (slot.fixedEquip3 && slot.enableGrand && eq3 != null) {
+                val key = slot.position to eq3
+                remainingFixed[key] = (remainingFixed[key] ?: 0) + 1
+            }
+        }
+        details.craftEssences.map { ceBonus ->
+            val key = ceBonus.wearerPosition to ceBonus.ce
+            val left = remainingFixed[key] ?: 0
+            if (left > 0) {
+                remainingFixed[key] = left - 1
+                true
+            } else {
+                false
+            }
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1894,11 +2583,13 @@ private fun BondDetailsBreakdownSection(
             )
         }
 
-        // 礼装加成来源
-        details.craftEssences.forEach { ceBonus ->
+        // 礼装加成来源（非固定无条件 +5% 礼装统一显示「5%加成」）
+        details.craftEssences.forEachIndexed { index, ceBonus ->
             RecipientCeBonusRow(
                 bonus = ceBonus,
+                isFixedCe = bonusFixedFlags.getOrElse(index) { false },
                 displaySlots = displaySlots,
+                quest = quest,
                 dataset = dataset,
                 hosts = hosts
             )
@@ -2000,33 +2691,57 @@ private fun BondDetailsBreakdownSection(
 @Composable
 private fun RecipientCeBonusRow(
     bonus: RecipientCeBonus,
+    isFixedCe: Boolean,
     displaySlots: List<SolvedSlot>,
+    quest: QuestPhaseData?,
     dataset: CompactBondDataset?,
     hosts: HostConfig
 ) {
     val ce = dataset?.craftEssences?.get(bonus.ce.id)
     val wearer = displaySlots.firstOrNull { it.position == bonus.wearerPosition }
+    val isSupportWearer = wearer?.isSupport == true
+    val showAsFlatFive = !isFixedCe &&
+        isFlatFiveCe(ce, bonus.ce.limitBreak, quest, isSupport = isSupportWearer)
+
     val traitSummary = remember(bonus.targetTraitGroups, dataset) {
         formatTraitGroups(dataset, bonus.targetTraitGroups)
     }
-    val ceTitle = buildList {
-        add("#${bonus.wearerPosition + 1}")
-        if (wearer?.isSupport == true) add("助战")
-        add(ce?.let { it.nameCn.ifBlank { it.name } } ?: "礼装 #${bonus.ce.id}")
-    }.joinToString(" · ") + if (bonus.ce.limitBreak) "（满破）" else "（普通）"
+
+    val ceTitle = if (showAsFlatFive) {
+        "5%加成"
+    } else {
+        val ceName = ce?.let { it.nameCn.ifBlank { it.name } } ?: "礼装 #${bonus.ce.id}"
+        val lbSuffix = if (bonus.ce.limitBreak) "（满破）" else "（普通）"
+        when {
+            isSupportWearer -> "#${bonus.wearerPosition + 1} · 助战 · $ceName$lbSuffix"
+            isFixedCe -> "#${bonus.wearerPosition + 1} · $ceName$lbSuffix"
+            else -> "自由礼装 · $ceName$lbSuffix"
+        }
+    }
+
+    val subtitleText = if (showAsFlatFive) {
+        if (isSupportWearer) "助战 · 任意 +5% 羁绊加成礼装" else "任意 +5% 羁绊加成礼装"
+    } else {
+        traitSummary
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        CraftEssenceFaceIcon(
-            ce = ce,
-            hosts = hosts,
-            size = 36.dp,
-            limitBreak = bonus.ce.limitBreak,
-            emptyLabel = "#${bonus.ce.id}"
-        )
+        if (showAsFlatFive) {
+            FivePercentBondCeCard(
+                modifier = Modifier.width(36.dp)
+            )
+        } else {
+            CraftEssenceBorderedCard(
+                ce = ce,
+                hosts = hosts,
+                modifier = Modifier.width(36.dp),
+                limitBreak = bonus.ce.limitBreak
+            )
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = ceTitle,
@@ -2036,9 +2751,9 @@ private fun RecipientCeBonusRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            if (traitSummary.isNotBlank()) {
+            if (subtitleText.isNotBlank()) {
                 Text(
-                    text = traitSummary,
+                    text = subtitleText,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 3,
@@ -2125,10 +2840,10 @@ private fun SlotCandidatesSection(
                                         .padding(vertical = 4.dp, horizontal = 2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    ServantFaceIcon(
+                                    ServantBorderedCard(
                                         servant = svt,
                                         hosts = hosts,
-                                        size = 42.dp,
+                                        modifier = Modifier.width(42.dp),
                                         badgeText = if (isCurrent) "当前" else null,
                                         isGrand = isCurrent && slot.enableGrand
                                     )
@@ -2172,7 +2887,7 @@ private fun SlotCandidatesSection(
             }
         }
 
-        // 可替换主礼装 (equip1)
+        // 可替换主礼装 (equip1) — 仅在助战位或固定礼装位直接展示，或自由槽位展示当前参考分配
         val equip1Ids = remember(slot) {
             val base = if (slot.equip1Candidates.isNotEmpty()) {
                 slot.equip1Candidates
@@ -2188,13 +2903,17 @@ private fun SlotCandidatesSection(
             ReplaceableCeGridSection(
                 title = when {
                     slot.fixedEquip1 -> "固定主礼装"
-                    slot.equip1 == null -> "主礼装（当前未装备 · 候选 ${equip1Ids.size} 张）"
-                    else -> "可替换主礼装（共 ${equip1Ids.size} 张）"
+                    slot.isSupport -> "助战主礼装"
+                    slot.equip1 == null -> "主礼装（当前未装备）"
+                    else -> "参考主礼装（可自由调换）"
                 },
                 currentCeId = slot.equip1?.id,
                 currentLimitBreak = slot.equip1?.limitBreak,
                 candidateIds = equip1Ids,
                 variants = slot.equip1Variants,
+                isFixed = slot.fixedEquip1,
+                isSupport = slot.isSupport,
+                quest = quest,
                 dataset = dataset,
                 hosts = hosts
             )
@@ -2219,19 +2938,33 @@ private fun SlotCandidatesSection(
                 ReplaceableCeGridSection(
                     title = when {
                         slot.fixedEquip3 -> "固定冠位礼装"
-                        slot.equip3 == null -> "冠位礼装（当前未装备 · 候选 ${equip3Ids.size} 张）"
-                        else -> "可替换冠位礼装（共 ${equip3Ids.size} 张）"
+                        slot.isSupport -> "助战冠位礼装"
+                        slot.equip3 == null -> "冠位礼装（当前未装备）"
+                        else -> "参考冠位礼装（可自由调换）"
                     },
                     currentCeId = slot.equip3?.id,
                     currentLimitBreak = slot.equip3?.limitBreak,
                     candidateIds = equip3Ids,
                     variants = slot.equip3Variants,
+                    isFixed = slot.fixedEquip3,
+                    isSupport = slot.isSupport,
+                    quest = quest,
                     dataset = dataset,
                     hosts = hosts
                 )
             }
         }
     }
+}
+
+private sealed interface ReplaceableCeDisplayItem {
+    data class FlatFive(val isCurrent: Boolean) : ReplaceableCeDisplayItem
+    data class Specific(
+        val ceId: Int,
+        val ce: CraftEssenceData?,
+        val limitBreak: Boolean,
+        val isCurrent: Boolean
+    ) : ReplaceableCeDisplayItem
 }
 
 @Composable
@@ -2241,11 +2974,48 @@ private fun ReplaceableCeGridSection(
     currentLimitBreak: Boolean?,
     candidateIds: List<Int>,
     variants: Map<Int, Boolean>,
+    isFixed: Boolean,
+    isSupport: Boolean,
+    quest: QuestPhaseData?,
     dataset: CompactBondDataset?,
     hosts: HostConfig
 ) {
-    var expandAll by remember(candidateIds, currentCeId) { mutableStateOf(false) }
-    val shownIds = if (expandAll || candidateIds.size <= 16) candidateIds else candidateIds.take(16)
+    // 非固定槽位中，将所有无条件 +5% 候选礼装归并为单一的「5%加成」卡片
+    val displayItems = remember(candidateIds, currentCeId, currentLimitBreak, variants, isFixed, isSupport, quest, dataset) {
+        val list = mutableListOf<ReplaceableCeDisplayItem>()
+        var hasFlatFive = false
+        var flatFiveIsCurrent = false
+        for (ceId in candidateIds) {
+            val ce = dataset?.craftEssences?.get(ceId)
+            val isCurrent = ceId == currentCeId
+            val limitBreak = variants[ceId] ?: if (isCurrent && currentLimitBreak != null) {
+                currentLimitBreak
+            } else {
+                true
+            }
+            if (!isFixed && isFlatFiveCe(ce, limitBreak, quest, isSupport = isSupport)) {
+                hasFlatFive = true
+                if (isCurrent) flatFiveIsCurrent = true
+            } else {
+                list.add(
+                    ReplaceableCeDisplayItem.Specific(
+                        ceId = ceId,
+                        ce = ce,
+                        limitBreak = limitBreak,
+                        isCurrent = isCurrent
+                    )
+                )
+            }
+        }
+        if (hasFlatFive) {
+            val item = ReplaceableCeDisplayItem.FlatFive(isCurrent = flatFiveIsCurrent)
+            if (flatFiveIsCurrent) list.add(0, item) else list.add(item)
+        }
+        list
+    }
+
+    var expandAll by remember(displayItems, currentCeId) { mutableStateOf(false) }
+    val shownItems = if (expandAll || displayItems.size <= 16) displayItems else displayItems.take(16)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -2257,89 +3027,133 @@ private fun ReplaceableCeGridSection(
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface
         )
-        val rows = remember(shownIds) { shownIds.chunked(4) }
+        val rows = remember(shownItems) { shownItems.chunked(4) }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            rows.forEach { rowIds ->
+            rows.forEach { rowItems ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    rowIds.forEach { ceId ->
-                        val ce = dataset?.craftEssences?.get(ceId)
-                        val isCurrent = ceId == currentCeId
-                        val limitBreak = variants[ceId] ?: if (isCurrent && currentLimitBreak != null) {
-                            currentLimitBreak
-                        } else {
-                            true
-                        }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(6.dp))
-                                .then(
-                                    if (isCurrent) {
-                                        Modifier
-                                            .background(
-                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                            )
-                                            .border(
-                                                1.dp,
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                                                RoundedCornerShape(6.dp)
-                                            )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .padding(vertical = 4.dp, horizontal = 2.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            CraftEssenceFaceIcon(
-                                ce = ce,
-                                hosts = hosts,
-                                size = 40.dp,
-                                limitBreak = limitBreak,
-                                emptyLabel = "#$ceId"
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = ce?.let { it.nameCn.ifBlank { it.name } } ?: "#$ceId",
-                                fontSize = 10.sp,
-                                lineHeight = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = buildString {
-                                    append(if (limitBreak) "满破" else "普通")
-                                    if (isCurrent) append("·当前")
-                                },
-                                fontSize = 9.sp,
-                                lineHeight = 11.sp,
-                                color = if (limitBreak) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    rowItems.forEach { item ->
+                        when (item) {
+                            is ReplaceableCeDisplayItem.FlatFive -> {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .then(
+                                            if (item.isCurrent) {
+                                                Modifier
+                                                    .background(
+                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                                    )
+                                                    .border(
+                                                        1.dp,
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                                                        RoundedCornerShape(6.dp)
+                                                    )
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    FivePercentBondCeCard(
+                                        modifier = Modifier.width(40.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "5%加成",
+                                        fontSize = 10.sp,
+                                        lineHeight = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = if (item.isCurrent) "任意·当前" else "任意+5%",
+                                        fontSize = 9.sp,
+                                        lineHeight = 11.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            is ReplaceableCeDisplayItem.Specific -> {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .then(
+                                            if (item.isCurrent) {
+                                                Modifier
+                                                    .background(
+                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                                    )
+                                                    .border(
+                                                        1.dp,
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                                                        RoundedCornerShape(6.dp)
+                                                    )
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    CraftEssenceBorderedCard(
+                                        ce = item.ce,
+                                        hosts = hosts,
+                                        modifier = Modifier.width(40.dp),
+                                        limitBreak = item.limitBreak
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = item.ce?.let { it.nameCn.ifBlank { it.name } } ?: "#${item.ceId}",
+                                        fontSize = 10.sp,
+                                        lineHeight = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append(if (item.limitBreak) "满破" else "普通")
+                                            if (item.isCurrent) append("·当前")
+                                        },
+                                        fontSize = 9.sp,
+                                        lineHeight = 11.sp,
+                                        color = if (item.limitBreak) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
-                    repeat(4 - rowIds.size) {
+                    repeat(4 - rowItems.size) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
-        if (candidateIds.size > 16) {
+        if (displayItems.size > 16) {
             TextButton(
                 onClick = { expandAll = !expandAll },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
             ) {
-                Text(if (expandAll) "收起礼装列表" else "展开全部 ${candidateIds.size} 张礼装")
+                Text(if (expandAll) "收起礼装列表" else "展开全部 ${displayItems.size} 项礼装")
             }
         }
     }
@@ -2387,6 +3201,210 @@ private fun DetailKeyValueRow(
             },
             textAlign = TextAlign.End
         )
+    }
+}
+
+// ===========================
+// Free CE Grouping & Helpers
+// ===========================
+
+private fun isFlatFiveCe(
+    ce: CraftEssenceData?,
+    limitBreak: Boolean,
+    quest: QuestPhaseData?,
+    isSupport: Boolean
+): Boolean {
+    if (ce == null) return false
+    return if (quest != null) {
+        BondFlatFiveRule.isFlatFiveCe(ce, limitBreak, quest, isSupport)
+    } else {
+        val effects = if (limitBreak) ce.mlbBondEffects else ce.normalBondEffects
+        BondFlatFiveRule.isFlatFiveEffects(effects)
+    }
+}
+
+private fun extractCeEffects(
+    ce: CraftEssenceData?,
+    limitBreak: Boolean,
+    quest: QuestPhaseData?,
+    isSupport: Boolean
+): List<BondEffectData> {
+    if (ce == null) return emptyList()
+    return if (quest != null) {
+        BondEffectExtractor.extractAll(ce, limitBreak, quest, isSupport)
+    } else {
+        if (limitBreak) ce.mlbBondEffects else ce.normalBondEffects
+    }
+}
+
+private fun formatCeShortEffect(
+    ce: CraftEssenceData?,
+    limitBreak: Boolean,
+    quest: QuestPhaseData?,
+    isSupport: Boolean
+): String {
+    val effects = extractCeEffects(ce, limitBreak, quest, isSupport)
+    if (effects.isEmpty()) return ""
+    val totalRate = effects.sumOf { it.rate }
+    val totalValue = effects.sumOf { it.value }
+    return formatRateAndValue(totalRate, totalValue)
+}
+
+private fun groupFreeCraftEssences(
+    slots: List<SolvedSlot>,
+    quest: QuestPhaseData?,
+    dataset: CompactBondDataset?
+): List<GroupedFreeCe> {
+    var flatFiveCount = 0
+    val specificCounts = LinkedHashMap<SolvedCe, Int>()
+    val specificCandidates = LinkedHashMap<SolvedCe, LinkedHashSet<Int>>()
+    val specificVariants = LinkedHashMap<SolvedCe, MutableMap<Int, Boolean>>()
+
+    fun collect(
+        choice: SolvedCe,
+        candidates: List<Int>,
+        variants: Map<Int, Boolean>
+    ) {
+        val ce = dataset?.craftEssences?.get(choice.id)
+        if (isFlatFiveCe(ce, choice.limitBreak, quest, isSupport = false)) {
+            flatFiveCount += 1
+        } else {
+            specificCounts[choice] = (specificCounts[choice] ?: 0) + 1
+            val candSet = specificCandidates.getOrPut(choice) { LinkedHashSet() }
+            candSet.add(choice.id)
+            candSet.addAll(candidates)
+            val varMap = specificVariants.getOrPut(choice) { LinkedHashMap() }
+            varMap.putAll(variants)
+            varMap[choice.id] = choice.limitBreak
+        }
+    }
+
+    for (slot in slots) {
+        if (slot.isSupport) continue
+        val eq1 = slot.equip1
+        if (!slot.fixedEquip1 && eq1 != null) {
+            collect(eq1, slot.equip1Candidates, slot.equip1Variants)
+        }
+        val eq3 = slot.equip3
+        if (!slot.fixedEquip3 && slot.enableGrand && eq3 != null) {
+            collect(eq3, slot.equip3Candidates, slot.equip3Variants)
+        }
+    }
+
+    val specifics = specificCounts.entries.map { (choice, count) ->
+        val ce = dataset?.craftEssences?.get(choice.id)
+        val effects = extractCeEffects(ce, choice.limitBreak, quest, isSupport = false)
+        val totalRate = effects.sumOf { it.rate }
+        val totalValue = effects.sumOf { it.value }
+        GroupedFreeCe.Specific(
+            choice = choice,
+            ce = ce,
+            count = count,
+            effectLabel = if (effects.isNotEmpty()) formatRateAndValue(totalRate, totalValue) else "",
+            candidateIds = specificCandidates[choice]?.toList() ?: listOf(choice.id),
+            variants = specificVariants[choice]?.toMap() ?: mapOf(choice.id to choice.limitBreak),
+            sortRate = totalRate,
+            sortValue = totalValue
+        )
+    }.sortedWith(
+        compareByDescending<GroupedFreeCe.Specific> { it.sortRate }
+            .thenByDescending { it.sortValue }
+            .thenBy { it.choice.id }
+            .thenByDescending { it.choice.limitBreak }
+    )
+
+    return buildList {
+        addAll(specifics)
+        if (flatFiveCount > 0) {
+            add(GroupedFreeCe.FlatFive(count = flatFiveCount))
+        }
+    }
+}
+
+private fun ceVisualToken(
+    choice: SolvedCe?,
+    fixed: Boolean,
+    isSupport: Boolean,
+    quest: QuestPhaseData?,
+    dataset: CompactBondDataset?
+): String {
+    if (choice == null) return "NONE"
+    val ce = dataset?.craftEssences?.get(choice.id)
+    if (!fixed && isFlatFiveCe(ce, choice.limitBreak, quest, isSupport = isSupport)) {
+        return "FLAT_5"
+    }
+    return "${choice.id}:${if (choice.limitBreak) 1 else 0}"
+}
+
+/**
+ * 构建无固定位置语义的视觉去重键：
+ * 相同总羁绊、相同 COST、相同固定位、相同自由从者多重集（前排加成开启时区分前/后排）
+ * 以及相同自由礼装多重集（全部无条件 +5% 礼装折叠为单一 "FLAT_5" 令牌）的编队视作视觉等价。
+ */
+private fun visualUnpinnedKey(
+    team: SolvedTeam,
+    quest: QuestPhaseData?,
+    option: BondSolverOption,
+    dataset: CompactBondDataset?
+): String {
+    val displaySlots = team.previewSlots.ifEmpty { team.slots }.sortedBy { it.position }
+    val fixedParts = mutableListOf<String>()
+    val freeServantTokens = mutableListOf<String>()
+    val freeCeTokens = mutableListOf<String>()
+
+    for (slot in displaySlots) {
+        val isFixedSection = slot.fixedServant || slot.isSupport || slot.fixedEquip1 || slot.fixedEquip3
+        if (isFixedSection) {
+            val svtToken = if (slot.fixedServant) "${slot.servantId ?: -1}:${slot.limitCount ?: -1}" else "F"
+            val e1Token = when {
+                slot.isSupport -> ceVisualToken(slot.equip1, slot.fixedEquip1, isSupport = true, quest, dataset)
+                slot.fixedEquip1 -> ceVisualToken(slot.equip1, fixed = true, isSupport = false, quest, dataset)
+                else -> "FREE"
+            }
+            val e3Token = when {
+                slot.isSupport && slot.enableGrand -> ceVisualToken(slot.equip3, slot.fixedEquip3, isSupport = true, quest, dataset)
+                slot.fixedEquip3 && slot.enableGrand -> ceVisualToken(slot.equip3, fixed = true, isSupport = false, quest, dataset)
+                else -> "FREE"
+            }
+            fixedParts.add(
+                "${slot.position}:${if (slot.isSupport) 1 else 0}:${if (slot.enableGrand) 1 else 0}:$svtToken:$e1Token:$e3Token"
+            )
+        }
+
+        if (!slot.isSupport && !slot.fixedServant && slot.servantId != null) {
+            val lineTag = when {
+                !option.frontlineBonus -> "A"
+                slot.position < 3 -> "F"
+                else -> "B"
+            }
+            freeServantTokens.add(
+                "$lineTag:${slot.servantId}:${slot.limitCount ?: -1}:${if (slot.enableGrand) 1 else 0}"
+            )
+        }
+
+        if (!slot.isSupport) {
+            if (!slot.fixedEquip1 && slot.equip1 != null) {
+                freeCeTokens.add(ceVisualToken(slot.equip1, fixed = false, isSupport = false, quest, dataset))
+            }
+            if (!slot.fixedEquip3 && slot.enableGrand && slot.equip3 != null) {
+                freeCeTokens.add(ceVisualToken(slot.equip3, fixed = false, isSupport = false, quest, dataset))
+            }
+        }
+    }
+
+    freeServantTokens.sort()
+    freeCeTokens.sort()
+
+    return buildString {
+        append(team.totalBond)
+        append('|')
+        append(team.totalCost)
+        append("|FIX:")
+        append(fixedParts.joinToString(","))
+        append("|SVT:")
+        append(freeServantTokens.joinToString(","))
+        append("|CE:")
+        append(freeCeTokens.joinToString(","))
     }
 }
 

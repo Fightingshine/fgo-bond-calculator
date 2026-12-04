@@ -144,4 +144,101 @@ class CeMultisetAlgorithmTest {
         assertEquals(20, result.best?.slots?.get(0)?.equip3?.id, "冠位第 2 张礼装 equip3 应计 0 COST 并成功装备")
         assertEquals(1, result.best?.slots?.get(0)?.limitCount, "固定灵基搜索应自动切到带特性 200 的灵基 1")
     }
+
+    @Test
+    fun `quest individuality restriction filters free servants to matching class only`() = runBlocking {
+        // Mimics 冠位钻研战〔Caster〕 VII (94151247): individuality == 104 (Caster only)
+        val servants = mapOf(
+            1 to ServantData(1, collectionNo = 1, classId = 5, cost = 16, baseTraits = listOf(104, 200)), // Caster
+            2 to ServantData(2, collectionNo = 2, classId = 5, cost = 4, baseTraits = listOf(104)),       // Caster
+            3 to ServantData(3, collectionNo = 3, classId = 1, cost = 3, baseTraits = listOf(100, 200))   // Saber (higher trait match, MUST be excluded!)
+        )
+        val ce = CraftEssenceData(
+            id = 30, collectionNo = 30, cost = 12,
+            hasTraitBondEffect = true,
+            normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 200, targetOrAll = listOf(listOf(200)))),
+            mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 200, targetOrAll = listOf(listOf(200))))
+        )
+        val dataset = CompactBondDataset(
+            servants = servants,
+            craftEssences = mapOf(ce.id to ce),
+            maxFriendShipUpRatio = 5000,
+            userLevel = mapOf(1 to 117)
+        )
+        val quest = QuestPhaseData(
+            id = 94151247,
+            bond = 4748,
+            isUseGrandBoard = true,
+            restrictions = listOf(
+                QuestRestrictionData("myGrandSvt", RestrictionRangeType.EQUAL, listOf(104)),
+                QuestRestrictionData("individuality", RestrictionRangeType.EQUAL, listOf(104))
+            )
+        )
+        val formation = FormationSetup(listOf(
+            FormationSlotInput(servantId = 1, limitCount = 4, grandSvt = true),
+            FormationSlotInput()
+        ))
+        val option = BondSolverOption(
+            maxCost = 117,
+            maxServants = 2,
+            favoriteSvtOnly = false,
+            favoriteSvtEquipOnly = false,
+            maxBond = 0,
+            releaseReference = ReleaseReference.JP,
+            frontlineBonus = false
+        )
+
+        val final = FormationBondSolver(dataset)
+            .solveProgressively(quest, formation, option, null, forcePath = SolverPathMode.AUTO)
+            .last()
+        val result = requireNotNull(final.result) { final.errorMessage.orEmpty() }
+        assertTrue(result.provenOptimal)
+        val usedIds = result.best!!.slots.mapNotNull { it.servantId }
+        assertTrue(3 !in usedIds, "非 Caster 从者 #3 不得进入冠位戴冠战〔Caster〕候选")
+        assertTrue(2 in usedIds, "应选入满足职阶限制 104 的 Caster 从者 #2")
+        assertTrue(3 !in result.candidateSvtIds.orEmpty(), "候选从者池中也不得包含非 Caster 从者 #3")
+    }
+
+    @Test
+    fun `solver collects runner-up score bands in addition to optimal group`() = runBlocking {
+        val servants = mapOf(
+            1 to ServantData(1, collectionNo = 1, cost = 4, baseTraits = listOf(104)),
+            2 to ServantData(2, collectionNo = 2, cost = 4, baseTraits = listOf(104))
+        )
+        val ce10 = CraftEssenceData(
+            id = 9401970, collectionNo = 10, cost = 12,
+            normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 100)),
+            mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 100))
+        )
+        val ce5 = CraftEssenceData(
+            id = 9400010, collectionNo = 11, cost = 9,
+            normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 50)),
+            mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 50))
+        )
+        val dataset = CompactBondDataset(
+            servants = servants,
+            craftEssences = mapOf(ce10.id to ce10, ce5.id to ce5),
+            maxFriendShipUpRatio = 5000,
+            userLevel = mapOf(1 to 117)
+        )
+        val quest = QuestPhaseData(id = 100, bond = 1000)
+        val formation = FormationSetup(List(2) { FormationSlotInput() })
+        val option = BondSolverOption(
+            maxCost = 100,
+            maxServants = 2,
+            maxCandidateTeams = 20,
+            favoriteSvtOnly = false,
+            favoriteSvtEquipOnly = false,
+            maxBond = 0,
+            releaseReference = ReleaseReference.JP,
+            frontlineBonus = false
+        )
+        val final = FormationBondSolver(dataset)
+            .solveProgressively(quest, formation, option, null, forcePath = SolverPathMode.AUTO)
+            .last()
+        val result = requireNotNull(final.result) { final.errorMessage.orEmpty() }
+        assertTrue(result.provenOptimal)
+        val distinctScores = result.candidates.map { it.totalBond }.distinct()
+        assertTrue(distinctScores.size >= 2, "候选结果应包含最优与次优多个分数分段，实际仅 ${distinctScores}")
+    }
 }

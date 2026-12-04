@@ -53,7 +53,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fgo.bond.app.di.AppContainer
 import com.fgo.bond.app.state.AppRoute
@@ -202,12 +211,14 @@ private fun MainHomeScreen(
     val bestBond = state.solverResult?.best?.totalBond
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
                         text = "队伍羁绊",
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 },
                 actions = {
@@ -245,7 +256,9 @@ private fun MainHomeScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    actionIconContentColor = MaterialTheme.colorScheme.onBackground
                 )
             )
         }
@@ -255,20 +268,39 @@ private fun MainHomeScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            TabRow(selectedTabIndex = selectedTabIndex) {
+            PrimaryTabRow(
+                selectedTabIndex = selectedTabIndex,
+                containerColor = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.primary,
+                divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
+                indicator = {
+                    TabRowDefaults.PrimaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(selectedTabIndex, matchContentSize = true),
+                        width = 36.dp,
+                        height = 3.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)
+                    )
+                }
+            ) {
                 Tab(
                     selected = state.activeTab == MainTab.TEAM,
                     onClick = { actions.selectTab(MainTab.TEAM) },
+                    selectedContentColor = MaterialTheme.colorScheme.primary,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface,
                     text = {
                         Text(
-                            text = "编队",
-                            fontWeight = if (state.activeTab == MainTab.TEAM) FontWeight.Bold else FontWeight.Medium
+                            text = "队伍",
+                            fontSize = 14.sp,
+                            fontWeight = if (state.activeTab == MainTab.TEAM) FontWeight.SemiBold else FontWeight.Normal
                         )
                     }
                 )
                 Tab(
                     selected = state.activeTab == MainTab.RESULTS,
                     onClick = { actions.selectTab(MainTab.RESULTS) },
+                    selectedContentColor = MaterialTheme.colorScheme.primary,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface,
                     text = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -276,12 +308,14 @@ private fun MainHomeScreen(
                         ) {
                             Text(
                                 text = "结果",
-                                fontWeight = if (state.activeTab == MainTab.RESULTS) FontWeight.Bold else FontWeight.Medium
+                                fontSize = 14.sp,
+                                fontWeight = if (state.activeTab == MainTab.RESULTS) FontWeight.SemiBold else FontWeight.Normal
                             )
                             if (state.isSolving) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(12.dp),
-                                    strokeWidth = 1.8.dp
+                                    strokeWidth = 1.8.dp,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                             if (bestBond != null) {

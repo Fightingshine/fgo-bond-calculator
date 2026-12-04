@@ -19,6 +19,29 @@ object BondCeIdentity {
         ce.hasTraitBondEffect || ce.id in uniqueIds || family(ce.id) != null
 }
 
+object BondFlatFiveRule {
+    const val kMinFreeCeBondRate = 50
+
+    fun isFlatFiveEffects(effects: List<BondEffectData>): Boolean =
+        effects.isNotEmpty() &&
+            effects.all {
+                it.scope == BondEffectScope.TEAM &&
+                    it.wearerActIndiv.isEmpty() &&
+                    it.wearerRequiredIndiv == 0 &&
+                    it.targetOrAll.isEmpty() &&
+                    it.targetPartial.isEmpty()
+            } &&
+            effects.sumOf { it.rate } == kMinFreeCeBondRate &&
+            effects.sumOf { it.value } == 0
+
+    fun isFlatFiveCe(
+        ce: CraftEssenceData,
+        limitBreak: Boolean,
+        quest: QuestPhaseData,
+        isSupport: Boolean
+    ): Boolean = isFlatFiveEffects(BondEffectExtractor.extractAll(ce, limitBreak, quest, isSupport))
+}
+
 class BondGrandRules private constructor(val positions: Set<Int>) {
     val maxOwned: Int get() = positions.size
     fun ownedLimit(requested: Int?): Int = (requested ?: maxOwned).coerceIn(0, maxOwned)

@@ -61,17 +61,20 @@ internal class FormationBondSolverImpl(private val dataset: CompactBondDataset) 
                 prepared = prepared,
                 path = path,
                 startedNanos = started,
+                maxCandidates = optionSnapshot.maxCandidateTeams.coerceIn(1, 200),
                 emit = { update -> send(update) }
             )
             val output = withContext(Dispatchers.Default) {
                 currentCoroutineContext().ensureActive()
-                val witness: suspend (SolvedTeam, Boolean) -> Unit = { team, _ ->
+                val witness: suspend (SolvedTeam, Boolean) -> Unit = { team, isCandidateOnly ->
                     currentCoroutineContext().ensureActive()
-                    val verified = SolverConcreteScorer.score(dataset, questSnapshot, optionSnapshot, team.slots)
-                    check(verified.slotBonds == team.slots.map { it.bond } && verified.totalCost == team.totalCost) {
-                        "求解见证未通过独立复算"
+                    if (!isCandidateOnly) {
+                        val verified = SolverConcreteScorer.score(dataset, questSnapshot, optionSnapshot, team.slots)
+                        check(verified.slotBonds == team.slots.map { it.bond } && verified.totalCost == team.totalCost) {
+                            "求解见证未通过独立复算"
+                        }
                     }
-                    publication.witness(team)
+                    publication.witness(team, isCandidateOnly)
                 }
                 val progress: suspend (Int) -> Unit = { nodes ->
                     currentCoroutineContext().ensureActive()
@@ -130,20 +133,40 @@ internal class FormationBondSolverImpl(private val dataset: CompactBondDataset) 
         private val prepared: PreparedCandidates,
         private val path: SearchOrder,
         private val startedNanos: Long,
+        private val maxCandidates: Int,
         private val emit: suspend (BondSolverUpdate) -> Unit
     ) {
+        private val teamComparator = compareByDescending<SolvedTeam> { it.totalBond }
+            .thenByDescending { it.totalCost }
+            .thenBy { signature(it) }
         private var best: SolvedTeam? = null
+        private val liveCandidates = LinkedHashMap<String, SolvedTeam>()
         private var lastWitnessBond: Int? = null
         private var lastVisited: Int = 0
         private var lastProgressNanos: Long = 0L
 
-        suspend fun witness(team: SolvedTeam) {
+        suspend fun witness(team: SolvedTeam, isCandidateOnly: Boolean) {
             currentCoroutineContext().ensureActive()
-            if (lastWitnessBond != null && team.totalBond <= lastWitnessBond!!) return
-            best = team
-            lastWitnessBond = team.totalBond
-            lastVisited = maxOf(lastVisited, 0)
-            emitSnapshot(SolverPhase.SEARCHING, force = true)
+            val key = signature(team)
+            if (key !in liveCandidates) {
+                if (liveCandidates.size < maxCandidates) {
+                    liveCandidates[key] = team
+                } else {
+                    val worst = liveCandidates.values.maxWithOrNull(teamComparator)
+                    if (worst != null && teamComparator.compare(team, worst) < 0) {
+                        liveCandidates.remove(signature(worst))
+                        liveCandidates[key] = team
+                    }
+                }
+            }
+            if (!isCandidateOnly && (lastWitnessBond == null || team.totalBond > lastWitnessBond!!)) {
+                best = team
+                lastWitnessBond = team.totalBond
+                lastVisited = maxOf(lastVisited, 0)
+                emitSnapshot(SolverPhase.SEARCHING, force = true)
+            } else if (best != null) {
+                emitSnapshot(SolverPhase.SEARCHING, force = false)
+            }
         }
 
         suspend fun progress(nodes: Int) {
@@ -158,13 +181,15 @@ internal class FormationBondSolverImpl(private val dataset: CompactBondDataset) 
             if (!force && lastProgressNanos != 0L && now - lastProgressNanos < 200_000_000L) return
             lastProgressNanos = now
             val snapshot = best
+            val sortedCandidates = liveCandidates.values.sortedWith(teamComparator)
+            val bestTies = if (snapshot == null) emptyList() else sortedCandidates.filter { it.totalBond == snapshot.totalBond }.take(20)
             emit(
                 BondSolverUpdate(
                     phase = phase,
                     result = toResult(
                         best = snapshot,
-                        ties = snapshot?.let(::listOf).orEmpty(),
-                        candidates = snapshot?.let(::listOf).orEmpty(),
+                        ties = bestTies.ifEmpty { snapshot?.let(::listOf).orEmpty() },
+                        candidates = sortedCandidates.ifEmpty { snapshot?.let(::listOf).orEmpty() },
                         visited = lastVisited,
                         proven = false,
                         allTies = false,

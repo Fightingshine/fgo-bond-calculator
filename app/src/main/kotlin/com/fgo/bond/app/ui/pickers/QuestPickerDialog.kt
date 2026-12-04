@@ -261,14 +261,22 @@ fun QuestPickerDialog(
                         }
 
                         // Example ID quick helper
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = "常用：",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                            AssistChip(
+                                onClick = {
+                                    questIdInput = "94151247"
+                                    triggerIdLookup("94151247")
+                                },
+                                label = { Text("94151247 冠位术") }
                             )
                             AssistChip(
                                 onClick = {
