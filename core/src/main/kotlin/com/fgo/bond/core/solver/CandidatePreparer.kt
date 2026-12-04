@@ -86,14 +86,14 @@ internal object CandidatePreparer {
             val owned = account?.ownedCes?.get(BondReleaseRules.collectionNo(ce.id, ce.collectionNo, account.region))?.owned == true
             val canOwn = !option.favoriteSvtEquipOnly || owned
             val mlbRawOwn = if (canOwn) BondEffectExtractor.extractAll(ce, true, quest, false) else emptyList()
-            val mlbOwn = if (mlbRawOwn.isNotEmpty() && mlbRawOwn.all(::isFreeEffect) && meetsMinimum(mlbRawOwn, quest.bond)) {
+            val mlbOwn = if (mlbRawOwn.isNotEmpty() && mlbRawOwn.all(::isFreeEffect) && meetsMinimumOwn(ce, mlbRawOwn, quest.bond)) {
                 mlbRawOwn
             } else emptyList()
             val mlbRawSupport = BondEffectExtractor.extractAll(ce, true, quest, true).filter(::isFreeEffect)
             val mlbSupport = if (meetsMinimum(mlbRawSupport, quest.bond)) mlbRawSupport else emptyList()
 
             val normalRawOwn = if (canOwn) BondEffectExtractor.extractAll(ce, false, quest, false) else emptyList()
-            val normalOwnCandidate = if (normalRawOwn.isNotEmpty() && normalRawOwn.all(::isFreeEffect) && meetsMinimum(normalRawOwn, quest.bond)) {
+            val normalOwnCandidate = if (normalRawOwn.isNotEmpty() && normalRawOwn.all(::isFreeEffect) && meetsMinimumOwn(ce, normalRawOwn, quest.bond)) {
                 normalRawOwn
             } else emptyList()
             val normalRawSupport = BondEffectExtractor.extractAll(ce, false, quest, true).filter(::isFreeEffect)
@@ -381,6 +381,19 @@ internal object CandidatePreparer {
             }
         }
         return true
+    }
+
+    fun meetsMinimumOwn(ce: CraftEssenceData, effects: List<BondEffectData>, bond: Int): Boolean {
+        if (meetsMinimum(effects, bond)) return true
+        if (effects.isEmpty()) return false
+        // Admit low-COST (< 12) positive-bond CEs (such as 5-COST +50 Heroic Portrait and
+        // 9-COST +2% CEs) so leftover 5..11 COST gaps can still gain bond instead of staying empty.
+        if (ce.cost in 1 until 12) {
+            val rate = effects.sumOf { it.rate }
+            val value = effects.sumOf { it.value }
+            if ((value > 0 && rate >= 0) || (rate >= 20 && value >= 0)) return true
+        }
+        return false
     }
 
     fun meetsMinimum(effects: List<BondEffectData>, bond: Int): Boolean {

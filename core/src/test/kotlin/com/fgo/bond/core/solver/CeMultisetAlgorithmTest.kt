@@ -423,4 +423,49 @@ class CeMultisetAlgorithmTest {
         assertEquals(1, res.best!!.slots.count { !it.isSupport && it.equip1 != null })
         assertEquals(2, res.best!!.slots.count { !it.isSupport && it.servantId != null && it.equip1 == null })
     }
+
+    @Test
+    fun `includes 5-COST +50 Portrait CE on high-bond quest to fill leftover COST gap`() = runBlocking {
+        // 5 servants at cost=12 each (total 60), 12-COST +5% CE, 5-COST +50 Portrait (9400970).
+        // Quest bond = 4748 -> +50 is only 1.05% (< 5%), yet maxCost = 65 leaves 5 COST after 5 servants!
+        // Solver MUST keep 9400970 (5 COST, +50) and gain +250 total bond over leaving all CE slots empty!
+        val servants = (1..5).associateWith { id ->
+            ServantData(id, collectionNo = id, cost = 12, baseTraits = listOf(104))
+        }
+        val fivePct = CraftEssenceData(
+            id = 9403990, collectionNo = 1080, cost = 12,
+            normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 50)),
+            mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 50))
+        )
+        val portrait = CraftEssenceData(
+            id = 9400970, collectionNo = 97, cost = 5,
+            normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, value = 50)),
+            mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, value = 50))
+        )
+        val dataset = CompactBondDataset(
+            servants = servants,
+            craftEssences = mapOf(fivePct.id to fivePct, portrait.id to portrait),
+            maxFriendShipUpRatio = 5000,
+            userLevel = mapOf(1 to 65)
+        )
+        val quest = QuestPhaseData(id = 94151247, bond = 4748)
+        val formation = FormationSetup(List(5) { FormationSlotInput() })
+        val option = BondSolverOption(
+            maxCost = 65,
+            maxServants = 5,
+            favoriteSvtOnly = false,
+            favoriteSvtEquipOnly = false,
+            maxBond = 0,
+            releaseReference = ReleaseReference.JP,
+            frontlineBonus = false
+        )
+
+        for (path in listOf(SolverPathMode.FORCE_CE_FIRST, SolverPathMode.FORCE_CE_STREAM, SolverPathMode.FORCE_GENERAL)) {
+            val res = FormationBondSolver(dataset).solveProgressively(quest, formation, option, null, forcePath = path).last().result!!
+            assertTrue(res.provenOptimal, "path=$path")
+            assertEquals(5 * (4748 + 50), res.best?.totalBond, "path=$path 应使用 5 COST +50 英灵肖像填补剩余 COST")
+            assertEquals(65, res.best?.totalCost, "path=$path")
+            assertTrue(res.best!!.slots.any { it.equip1?.id == 9400970 }, "path=$path 应装备英灵肖像 9400970")
+        }
+    }
 }

@@ -117,7 +117,7 @@ import java.util.Locale
 
 private const val BOND_15_BONUS_RATE = 250
 private const val RESULTS_HELP_TEXT =
-    "默认最多保留 100 支候选队伍，按羁绊分段全部展示并自动合并自由位置互换与 5% 礼装等价的重复编队。证明仅覆盖经 <5% 自由礼装过滤与单类 5% 归并后的当前设置最高分，较低分分段供多方案对比。\n\n" +
+    "默认最多保留 100 支候选队伍，按羁绊分段全部展示并自动合并自由位置互换与 5% 礼装等价的重复编队。证明覆盖单类 5% 归并及低 COST 礼装（如 5 COST +50 羁绊的英灵肖像）后的当前设置最高分，较低分分段供多方案对比。\n\n" +
         "除手动固定槽位与助战外，自由从者与自由礼装均不限制具体装备位置（开启前排加成时标「前排」的从者放前排即可）。点击任意从者或礼装可查看加成明细与可替换候选，红线表示存在灵基限制。"
 
 private data class AscensionCacheKey(
@@ -2166,7 +2166,7 @@ private fun CandidateCesDialog(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                 ) {
                     Text(
-                        text = "自由候选规则：无条件全体 +5% 自由礼装统一归并为一类（「5%加成」），自动跳过 <5% 的自由礼装（手动固定礼装不受此限制）。",
+                        text = "自由候选规则：无条件全体 +5% 自由礼装统一归并为一类（「5%加成」）；低 COST 加成礼装（如 5 COST +50 羁绊的英灵肖像）保留参与省 COST 补位；常规 12 COST 的 <5% 自由礼装自动跳过（手动固定礼装不受此限制）。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(10.dp)
