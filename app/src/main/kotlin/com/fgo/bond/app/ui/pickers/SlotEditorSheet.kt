@@ -412,7 +412,7 @@ fun SlotEditorSheet(
 
                 Button(
                     onClick = {
-                        val effectiveGrand = if (servantId == null && !isSupport) false else grandSvt
+                        val effectiveGrand = grandSvt
                         val effectiveEquip3 = if (effectiveGrand) equip3 else null
                         onSave(
                             FormationSlotInput(

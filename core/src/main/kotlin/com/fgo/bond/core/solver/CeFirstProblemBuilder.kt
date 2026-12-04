@@ -116,7 +116,7 @@ internal object CeFirstProblemBuilder {
             if (input.isSupport && supportChoices.isEmpty()) {
                 return null
             }
-            val grandActive = quest.isUseGrandBoard && input.grandSvt && (input.isSupport || fixedOwner)
+            val grandActive = quest.isUseGrandBoard && input.grandSvt
             CeFirstPosition(
                 position.position, input, position.fixedServant,
                 !input.isSupport && input.equip1 == null,
@@ -125,7 +125,8 @@ internal object CeFirstProblemBuilder {
                 variableServant = !position.fixedServant || optionsByPosition[index].size > 1,
                 fixedCe1Cost = input.equip1?.let { dataset.craftEssences[it.id]?.cost ?: 0 } ?: 0,
                 servants = fixed,
-                supportChoices = supportChoices
+                supportChoices = supportChoices,
+                pinnedGrand = !input.isSupport && grandActive
             )
         }
         val layouts = grandLayouts(quest, prepared, positions)
@@ -324,7 +325,7 @@ internal object CeFirstProblemBuilder {
 
     private fun grandLayouts(quest: QuestPhaseData, prepared: PreparedCandidates, positions: List<CeFirstPosition>): List<Set<Int>> {
         if (BondGrandRules.forQuest(quest) == null) return listOf(emptySet())
-        val free = positions.filter { !it.support && !it.fixedServant && it.servants.any(CeFirstServant::grandEligible) }.map { it.position }
+        val free = positions.filter { !it.support && !it.fixedServant && !it.input.grandSvt && it.servants.any(CeFirstServant::grandEligible) }.map { it.position }
         return GrandFormationSolver.layouts(quest, (prepared.maxGrand - prepared.fixedGrandCount).coerceAtLeast(0), free)
             .sortedByDescending { it.size }
     }

@@ -49,10 +49,11 @@ internal data class CeFirstPosition(
     val variableServant: Boolean,
     val fixedCe1Cost: Int,
     val servants: List<CeFirstServant>,
-    val supportChoices: List<CeFirstSupportChoice>
+    val supportChoices: List<CeFirstSupportChoice>,
+    val pinnedGrand: Boolean = false
 ) {
     val support: Boolean get() = input.isSupport
-    val mandatory: Boolean get() = !support && (fixedServant || input.equip1 != null || autoGrand)
+    val mandatory: Boolean get() = !support && (fixedServant || input.equip1 != null || pinnedGrand || autoGrand)
 }
 
 internal data class CeFirstProblem(
@@ -112,15 +113,21 @@ internal data class CeFirstProblem(
         if (active.isEmpty()) return emptyList()
         val result = ArrayList<CeFirstServant>()
         for ((_, group) in active.groupBy { it.profile }) {
-            // Keep Pareto frontier over (selfRate, selfValue) per profile.
-            val sorted = group.sortedWith(compareByDescending<CeFirstServant> { it.selfRate }.thenByDescending { it.selfValue })
-            var maxVal = Int.MIN_VALUE
+            // Keep exact 3D Pareto frontier over (selfRate DESC, selfValue DESC, cost ASC)
+            // so cost-aware upper bounds remain 100% admissible.
+            val sorted = group.sortedWith(
+                compareBy<CeFirstServant> { it.cost }
+                    .thenByDescending { it.selfRate }
+                    .thenByDescending { it.selfValue }
+            )
+            val kept = ArrayList<CeFirstServant>()
             for (s in sorted) {
-                if (s.selfValue > maxVal) {
-                    result += s
-                    maxVal = s.selfValue
+                val dominated = kept.any { prev ->
+                    prev.selfRate >= s.selfRate && prev.selfValue >= s.selfValue
                 }
+                if (!dominated) kept += s
             }
+            result += kept
         }
         return result
     }

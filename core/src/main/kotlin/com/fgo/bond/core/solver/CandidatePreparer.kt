@@ -135,7 +135,7 @@ internal object CandidatePreparer {
         val relevantTraits = collectRelevantTraits(dataset, quest, formation, option, servants, ownedPool, supportPool)
         val positions = buildPositionCandidates(dataset, quest, formation, option, account, servants, release, relevantTraits)
         val combinations = CombinationCounter.product(servants.size.toLong().coerceAtLeast(1), ces.size.toLong().coerceAtLeast(1))
-        val fixedGrandCount = formation.slots.take(option.maxServants.coerceIn(1, 6)).count { !it.isSupport && it.servantId != null && it.grandSvt }
+        val fixedGrandCount = formation.slots.take(option.maxServants.coerceIn(1, 6)).count { !it.isSupport && it.grandSvt }
         val maxGrand = BondGrandRules.forQuest(quest)?.ownedLimit(option.maxGrandServants)
             ?: if (quest.isUseGrandBoard) fixedGrandCount else 0
         return PreparedCandidates(positions, ces, summary, fixedCost, max, combinations, fixedGrandCount, maxGrand, ownedPool, supportPool)
@@ -303,6 +303,7 @@ internal object CandidatePreparer {
                 !quest.isUseGrandBoard -> listOf(false)
                 support -> listOf(input.grandSvt)
                 position.fixedServant -> listOf(input.grandSvt)
+                input.grandSvt -> if (servantId != null) listOf(true) else listOf(false)
                 servantId != null && autoGrandAvailable -> listOf(false, true)
                 else -> listOf(false)
             }

@@ -140,6 +140,7 @@ internal object CeFirstSearchEngine {
 
         val scratchRates = IntArray(problem.profiles.size)
         val scratchValues = IntArray(problem.profiles.size)
+        val scratchOptScores = IntArray(problem.positions.size)
         val runnerUpCap = (maxCandidates * 4).coerceAtMost(400)
 
         for (layout in problem.grandLayouts) {
@@ -162,7 +163,8 @@ internal object CeFirstSearchEngine {
                         if (++checkTicks and 4095 == 0) context.ensureActive()
                         val own = ownSelections[oIdx]
                         val bound = CeFirstUpperBound.calculateComplete(
-                            problem, plan, own.rates, own.values, supportTuple, scratchRates, scratchValues
+                            problem, plan, own.rates, own.values, supportTuple,
+                            own.ceCost, own.equip1Classes.size, scratchRates, scratchValues, scratchOptScores
                         )
                         if (seeded.size < 4 && bound > seedUpper &&
                             (best == null || bound > best!!.totalBond) &&
@@ -295,7 +297,8 @@ internal object CeFirstSearchEngine {
                             }
                             val own = ownSelections[oIdx]
                             val bound = CeFirstUpperBound.calculateComplete(
-                                problem, plan, own.rates, own.values, supportIndexes, scratchRates, scratchValues
+                                problem, plan, own.rates, own.values, supportIndexes,
+                                own.ceCost, own.equip1Classes.size, scratchRates, scratchValues, scratchOptScores
                             )
                             val incumbent = best?.totalBond
                             if (incumbent == null || bound > incumbent) {

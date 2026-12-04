@@ -4,45 +4,133 @@ internal object CeFirstUpperBound {
     internal class UpperGroup(
         val first: Int,
         val count: Int,
+        val costSensitive: Boolean,
+        val minCost: Int,
         val profiles: IntArray,
         val selfRates: IntArray,
-        val selfValues: IntArray
+        val selfValues: IntArray,
+        val costs: IntArray
     )
 
-    internal class UpperBoundPlan(val groups: Array<UpperGroup>)
+    internal class UpperBoundPlan(
+        val infeasible: Boolean,
+        val mandatoryGroups: Array<UpperGroup>,
+        val optionalGroups: Array<UpperGroup>,
+        val minMandatoryCost: Int,
+        val optionalSlotCount: Int,
+        val minCostForOptionalCount: IntArray,
+        val nonOptionalFreeCe1Count: Int,
+        val hasMandatoryOwn: Boolean
+    )
 
     fun buildPlan(problem: CeFirstProblem, layout: Set<Int>): UpperBoundPlan {
-        val grouped = LinkedHashMap<Pair<Int, List<CeFirstServant>>, Int>()
+        data class GroupKey(
+            val first: Int,
+            val costSensitive: Boolean,
+            val minCost: Int,
+            val fixedCe1Add: Int,
+            val candidates: List<CeFirstServant>
+        )
+
+        val mandatoryGrouped = LinkedHashMap<GroupKey, Int>()
+        val optionalGrouped = LinkedHashMap<GroupKey, Int>()
+        val optionalServantMinCost = HashMap<Int, Int>()
+        var infeasible = false
+        var minMandatoryCost = 0
+        var optionalSlotCount = 0
+        var nonOptionalFreeCe1Count = 0
+        var hasMandatoryOwn = false
+
         val positions = problem.positions
         for (positionIndex in positions.indices) {
             val position = positions[positionIndex]
             if (position.support) continue
-            val candidates = if (positionIndex in layout) {
+            val isGrandSlot = positionIndex in layout
+            val rawCandidates = if (isGrandSlot) {
+                position.servants.filter { it.grandEligible }
+            } else {
+                position.servants
+            }
+            val ubCandidates = if (isGrandSlot) {
                 problem.upperBoundGrandServants[positionIndex]
             } else {
                 problem.upperBoundServants[positionIndex]
             }
-            if (candidates.isEmpty()) continue
+            val fixedCe1Add = if (position.input.equip1 != null && !position.fixedServant) position.fixedCe1Cost else 0
             val first = kotlin.math.floor(problem.baseBond * (1.0 + problem.frontlineRates[position.position] / 1000.0)).toInt()
-            val key = first to candidates
-            grouped[key] = (grouped[key] ?: 0) + 1
-        }
-        val groups = Array(grouped.size) { index ->
-            val entry = grouped.entries.elementAt(index)
-            val (first, candidates) = entry.key
-            val size = candidates.size
-            val profiles = IntArray(size)
-            val selfRates = IntArray(size)
-            val selfValues = IntArray(size)
-            for (i in 0 until size) {
-                val c = candidates[i]
-                profiles[i] = c.profile
-                selfRates[i] = c.selfRate
-                selfValues[i] = c.selfValue
+            val isNonVariable = !position.variableServant
+            val isMandatory = isNonVariable || position.mandatory || isGrandSlot
+
+            if (isMandatory) {
+                hasMandatoryOwn = true
+                if (position.freeCe1) nonOptionalFreeCe1Count++
+                if (rawCandidates.isEmpty()) {
+                    infeasible = true
+                    continue
+                }
+                val minCost = if (isNonVariable) 0 else rawCandidates.minOf { it.cost + fixedCe1Add }
+                minMandatoryCost += minCost
+                if (ubCandidates.isNotEmpty()) {
+                    val key = GroupKey(first, costSensitive = !isNonVariable, minCost = minCost, fixedCe1Add = fixedCe1Add, candidates = ubCandidates)
+                    mandatoryGrouped[key] = (mandatoryGrouped[key] ?: 0) + 1
+                }
+            } else {
+                optionalSlotCount++
+                for (c in rawCandidates) {
+                    val effCost = c.cost + fixedCe1Add
+                    val prev = optionalServantMinCost[c.id]
+                    if (prev == null || effCost < prev) optionalServantMinCost[c.id] = effCost
+                }
+                if (ubCandidates.isNotEmpty()) {
+                    val key = GroupKey(first, costSensitive = true, minCost = 0, fixedCe1Add = fixedCe1Add, candidates = ubCandidates)
+                    optionalGrouped[key] = (optionalGrouped[key] ?: 0) + 1
+                }
             }
-            UpperGroup(first, entry.value, profiles, selfRates, selfValues)
         }
-        return UpperBoundPlan(groups)
+
+        val sortedOptionalCosts = optionalServantMinCost.values.sorted()
+        val minCostForOptionalCount = IntArray(optionalSlotCount + 1)
+        var runningCost = 0
+        for (k in 1..optionalSlotCount) {
+            if (k <= sortedOptionalCosts.size) {
+                runningCost += sortedOptionalCosts[k - 1]
+                minCostForOptionalCount[k] = runningCost
+            } else {
+                minCostForOptionalCount[k] = Int.MAX_VALUE / 4
+            }
+        }
+
+        fun toGroups(map: LinkedHashMap<GroupKey, Int>): Array<UpperGroup> {
+            val out = ArrayList<UpperGroup>(map.size)
+            for ((key, count) in map) {
+                val candidates = key.candidates
+                val size = candidates.size
+                val profiles = IntArray(size)
+                val selfRates = IntArray(size)
+                val selfValues = IntArray(size)
+                val costs = IntArray(size)
+                for (i in 0 until size) {
+                    val c = candidates[i]
+                    profiles[i] = c.profile
+                    selfRates[i] = c.selfRate
+                    selfValues[i] = c.selfValue
+                    costs[i] = c.cost + key.fixedCe1Add
+                }
+                out += UpperGroup(key.first, count, key.costSensitive, key.minCost, profiles, selfRates, selfValues, costs)
+            }
+            return out.toTypedArray()
+        }
+
+        return UpperBoundPlan(
+            infeasible = infeasible,
+            mandatoryGroups = toGroups(mandatoryGrouped),
+            optionalGroups = toGroups(optionalGrouped),
+            minMandatoryCost = minMandatoryCost,
+            optionalSlotCount = optionalSlotCount,
+            minCostForOptionalCount = minCostForOptionalCount,
+            nonOptionalFreeCe1Count = nonOptionalFreeCe1Count,
+            hasMandatoryOwn = hasMandatoryOwn
+        )
     }
 
     fun calculateComplete(
@@ -51,9 +139,25 @@ internal object CeFirstUpperBound {
         ownRates: IntArray,
         ownValues: IntArray,
         supportChoiceIndexes: IntArray,
+        ceCost: Int,
+        equip1Count: Int,
         scratchRates: IntArray,
-        scratchValues: IntArray
+        scratchValues: IntArray,
+        scratchOptScores: IntArray
     ): Int {
+        if (plan.infeasible) return 0
+        val remainingBudget = problem.maxCost - problem.fixedCost - ceCost
+        if (remainingBudget < plan.minMandatoryCost) return 0
+        val optionalBudget = remainingBudget - plan.minMandatoryCost
+        var maxOpt = 0
+        val costTable = plan.minCostForOptionalCount
+        while (maxOpt + 1 < costTable.size && costTable[maxOpt + 1] <= optionalBudget) {
+            maxOpt++
+        }
+        val neededOptional = (equip1Count - plan.nonOptionalFreeCe1Count).coerceAtLeast(0)
+        if (maxOpt < neededOptional) return 0
+        if (!plan.hasMandatoryOwn && maxOpt == 0) return 0
+
         System.arraycopy(ownRates, 0, scratchRates, 0, ownRates.size)
         System.arraycopy(ownValues, 0, scratchValues, 0, ownValues.size)
         val supports = problem.supportPositions
@@ -64,24 +168,72 @@ internal object CeFirstUpperBound {
         }
         val rateCap = problem.rateCap
         var total = 0
-        val groups = plan.groups
-        for (g in groups.indices) {
-            val group = groups[g]
-            val first = group.first
-            val profs = group.profiles
-            val sRates = group.selfRates
-            val sVals = group.selfValues
-            var posBest = 0
-            for (i in profs.indices) {
-                val prof = profs[i]
-                var rate = sRates[i] + scratchRates[prof]
-                if (rate > rateCap) rate = rateCap
-                val s = kotlin.math.floor(first * (1.0 + rate / 1000.0)).toInt() + sVals[i] + scratchValues[prof]
-                if (s > posBest) posBest = s
+
+        val mandatory = plan.mandatoryGroups
+        for (g in mandatory.indices) {
+            val group = mandatory[g]
+            val maxAllowed = if (group.costSensitive) optionalBudget + group.minCost else Int.MAX_VALUE
+            total += evalGroup(group, maxAllowed, rateCap, scratchRates, scratchValues) * group.count
+        }
+
+        if (maxOpt > 0 && plan.optionalGroups.isNotEmpty()) {
+            val optional = plan.optionalGroups
+            if (maxOpt >= plan.optionalSlotCount) {
+                for (g in optional.indices) {
+                    val group = optional[g]
+                    total += evalGroup(group, optionalBudget, rateCap, scratchRates, scratchValues) * group.count
+                }
+            } else {
+                var filled = 0
+                for (g in optional.indices) {
+                    val group = optional[g]
+                    val score = evalGroup(group, optionalBudget, rateCap, scratchRates, scratchValues)
+                    repeat(group.count) {
+                        scratchOptScores[filled++] = score
+                    }
+                }
+                // Insertion sort descending on <= 6 optional slots (zero allocation).
+                for (i in 1 until filled) {
+                    val key = scratchOptScores[i]
+                    var j = i - 1
+                    while (j >= 0 && scratchOptScores[j] < key) {
+                        scratchOptScores[j + 1] = scratchOptScores[j]
+                        j--
+                    }
+                    scratchOptScores[j + 1] = key
+                }
+                val take = if (maxOpt < filled) maxOpt else filled
+                for (i in 0 until take) {
+                    total += scratchOptScores[i]
+                }
             }
-            total += posBest * group.count
         }
         return total
+    }
+
+    private fun evalGroup(
+        group: UpperGroup,
+        maxAllowedCost: Int,
+        rateCap: Int,
+        rates: IntArray,
+        values: IntArray
+    ): Int {
+        val first = group.first
+        val profs = group.profiles
+        val sRates = group.selfRates
+        val sVals = group.selfValues
+        val costs = group.costs
+        val checkCost = group.costSensitive
+        var posBest = 0
+        for (i in profs.indices) {
+            if (checkCost && costs[i] > maxAllowedCost) continue
+            val prof = profs[i]
+            var rate = sRates[i] + rates[prof]
+            if (rate > rateCap) rate = rateCap
+            val s = kotlin.math.floor(first * (1.0 + rate / 1000.0)).toInt() + sVals[i] + values[prof]
+            if (s > posBest) posBest = s
+        }
+        return posBest
     }
 
     fun calculate(

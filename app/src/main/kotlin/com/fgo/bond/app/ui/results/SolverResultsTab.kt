@@ -162,6 +162,10 @@ private sealed interface GroupedFreeCe {
         val sortRate: Int,
         val sortValue: Int
     ) : GroupedFreeCe
+
+    data class EmptySlot(
+        override val count: Int
+    ) : GroupedFreeCe
 }
 
 private data class StatusPresentation(
@@ -1075,13 +1079,19 @@ private fun SolvedTeamCard(
         }
     }
 
-    // 自由礼装：所有自有槽位上由求解器自动分配的 equip1 与（冠位开启时的）equip3
+    // 自由礼装：所有自有槽位上由求解器自动分配的 equip1 与（冠位开启时的）equip3，以及为省 COST 主动留空的常规礼装位
     val groupedFreeCes = remember(displaySlots, quest, dataset) {
         groupFreeCraftEssences(
             slots = displaySlots,
             quest = quest,
             dataset = dataset
         )
+    }
+    val emptyOwnEquip1Count = remember(displaySlots) {
+        displaySlots.count { !it.isSupport && it.servantId != null && !it.fixedEquip1 && it.equip1 == null }
+    }
+    val freeGrandCeCount = remember(displaySlots) {
+        displaySlots.count { !it.isSupport && it.enableGrand && !it.fixedEquip3 && it.equip3 != null }
     }
 
     val displayScore = team.totalBond * teapotTimes
@@ -1240,10 +1250,20 @@ private fun SolvedTeamCard(
                 }
             }
 
-            // (d) 自由礼装区域（任意分配给空礼装槽，所有无条件 +5% 礼装归并显示为「5%加成」）
+            // (d) 自由礼装区域（任意分配给空礼装槽，显式标注冠位 0 COST 槽与省 COST 空礼装位）
             if (groupedFreeCes.isNotEmpty()) {
+                val freeCeTitle = when {
+                    freeGrandCeCount > 0 && emptyOwnEquip1Count > 0 ->
+                        "自由礼装（含 ${freeGrandCeCount} 张冠位 0 COST 槽，留空 ${emptyOwnEquip1Count} 个常规位省 COST）"
+                    freeGrandCeCount > 0 ->
+                        "自由礼装（含 ${freeGrandCeCount} 张冠位 0 COST 槽，其余任意分配）"
+                    emptyOwnEquip1Count > 0 ->
+                        "自由礼装（放弃 ${emptyOwnEquip1Count} 个礼装位留空省 COST）"
+                    else ->
+                        "自由礼装（任意分配给空礼装槽）"
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TeamSectionLabel(text = "自由礼装（任意分配给空礼装槽）")
+                    TeamSectionLabel(text = freeCeTitle)
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1393,13 +1413,23 @@ private fun FixedSlotTile(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        ServantBorderedCard(
-                            servant = displayServant,
-                            hosts = hosts,
-                            modifier = Modifier.width(50.dp),
-                            isGrand = slot.enableGrand,
-                            isSupport = slot.isSupport
-                        )
+                        Box(modifier = Modifier.width(50.dp)) {
+                            ServantBorderedCard(
+                                servant = displayServant,
+                                hosts = hosts,
+                                modifier = Modifier.fillMaxWidth(),
+                                isGrand = slot.enableGrand,
+                                isSupport = slot.isSupport
+                            )
+                            if (restricted) {
+                                formatShortLimitBadge(slot.limitCount)?.let { limitLabel ->
+                                    AscensionLimitCornerBadge(
+                                        text = limitLabel,
+                                        modifier = Modifier.align(Alignment.BottomEnd)
+                                    )
+                                }
+                            }
+                        }
                         if (isOwnFixedServant) {
                             SlotBondReadout(
                                 slot = slot,
@@ -1540,6 +1570,14 @@ private fun FreeServantTile(
                     )
                 }
             }
+            if (restricted) {
+                formatShortLimitBadge(slot.limitCount)?.let { limitLabel ->
+                    AscensionLimitCornerBadge(
+                        text = limitLabel,
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                    )
+                }
+            }
         }
 
         SlotBondReadout(
@@ -1616,8 +1654,130 @@ private fun FreeCeTile(
                     textAlign = TextAlign.Center
                 )
             }
+
+            is GroupedFreeCe.EmptySlot -> {
+                EmptyCeSlotCard(
+                    count = freeCe.count,
+                    modifier = Modifier.width(48.dp)
+                )
+                Text(
+                    text = "0 COST",
+                    fontSize = 9.5.sp,
+                    lineHeight = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "不带礼装",
+                    fontSize = 8.5.sp,
+                    lineHeight = 10.5.sp,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun EmptyCeSlotCard(
+    count: Int,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Box(
+        modifier = modifier
+            .height(52.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(colorScheme.surfaceVariant.copy(alpha = 0.65f))
+            .border(
+                width = 1.dp,
+                color = colorScheme.outline.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(6.dp)
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 3.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "空礼装",
+                fontSize = 10.5.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            Text(
+                text = "省COST",
+                fontSize = 8.sp,
+                lineHeight = 10.sp,
+                color = colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                maxLines = 1
+            )
+        }
+        if (count > 1) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .background(
+                        color = colorScheme.primary.copy(alpha = 0.9f),
+                        shape = RoundedCornerShape(bottomStart = 4.dp)
+                    )
+                    .padding(horizontal = 3.5.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "×$count",
+                    color = Color.White,
+                    fontSize = 8.5.sp,
+                    lineHeight = 9.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AscensionLimitCornerBadge(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .background(
+                color = MaterialTheme.colorScheme.error.copy(alpha = 0.92f),
+                shape = RoundedCornerShape(topStart = 4.dp, bottomEnd = 4.dp)
+            )
+            .padding(horizontal = 3.dp, vertical = 1.dp)
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 8.sp,
+            lineHeight = 9.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+private fun formatShortLimitBadge(limitCount: Int?): String? = when (limitCount) {
+    null -> null
+    0 -> "灵基0"
+    1 -> "灵基1"
+    2 -> "灵基2"
+    3 -> "灵基3"
+    4 -> "满破"
+    else -> "灵衣"
 }
 
 @Composable
@@ -1837,6 +1997,30 @@ private fun FreeCeInfoDialog(
                         }
                     }
                 }
+
+                is GroupedFreeCe.EmptySlot -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        EmptyCeSlotCard(
+                            count = freeCe.count,
+                            modifier = Modifier.width(42.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "主动留空礼装位",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "共 ${freeCe.count} 个常规礼装位不带礼装 · 0 COST",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
         },
         text = {
@@ -1917,6 +2101,20 @@ private fun FreeCeInfoDialog(
                                 quest = quest,
                                 dataset = dataset,
                                 hosts = hosts
+                            )
+                        }
+                    }
+
+                    is GroupedFreeCe.EmptySlot -> {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        ) {
+                            Text(
+                                text = "为腾出 COST 上阵更多或更高羁绊收益的从者，求解器主动放弃了 ${freeCe.count} 个常规礼装位（留空不带礼装，0 COST）。\n\n若队伍中存在冠位从者，请将其中 1 张自由礼装装备在冠位第 2 加成槽（0 COST），其余常规礼装位按实际张数留空；直接点击「应用到编队」可自动按此配置填入。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(10.dp)
                             )
                         }
                     }
@@ -3256,6 +3454,7 @@ private fun groupFreeCraftEssences(
     dataset: CompactBondDataset?
 ): List<GroupedFreeCe> {
     var flatFiveCount = 0
+    var emptyEquip1Count = 0
     val specificCounts = LinkedHashMap<SolvedCe, Int>()
     val specificCandidates = LinkedHashMap<SolvedCe, LinkedHashSet<Int>>()
     val specificVariants = LinkedHashMap<SolvedCe, MutableMap<Int, Boolean>>()
@@ -3282,8 +3481,12 @@ private fun groupFreeCraftEssences(
     for (slot in slots) {
         if (slot.isSupport) continue
         val eq1 = slot.equip1
-        if (!slot.fixedEquip1 && eq1 != null) {
-            collect(eq1, slot.equip1Candidates, slot.equip1Variants)
+        if (!slot.fixedEquip1) {
+            if (eq1 != null) {
+                collect(eq1, slot.equip1Candidates, slot.equip1Variants)
+            } else if (slot.servantId != null) {
+                emptyEquip1Count += 1
+            }
         }
         val eq3 = slot.equip3
         if (!slot.fixedEquip3 && slot.enableGrand && eq3 != null) {
@@ -3318,6 +3521,9 @@ private fun groupFreeCraftEssences(
         if (flatFiveCount > 0) {
             add(GroupedFreeCe.FlatFive(count = flatFiveCount))
         }
+        if (emptyEquip1Count > 0) {
+            add(GroupedFreeCe.EmptySlot(count = emptyEquip1Count))
+        }
     }
 }
 
@@ -3351,6 +3557,8 @@ private fun visualUnpinnedKey(
     val fixedParts = mutableListOf<String>()
     val freeServantTokens = mutableListOf<String>()
     val freeCeTokens = mutableListOf<String>()
+    var emptyEquip1Count = 0
+    var freeGrandCeCount = 0
 
     for (slot in displaySlots) {
         val isFixedSection = slot.fixedServant || slot.isSupport || slot.fixedEquip1 || slot.fixedEquip3
@@ -3383,10 +3591,15 @@ private fun visualUnpinnedKey(
         }
 
         if (!slot.isSupport) {
-            if (!slot.fixedEquip1 && slot.equip1 != null) {
-                freeCeTokens.add(ceVisualToken(slot.equip1, fixed = false, isSupport = false, quest, dataset))
+            if (!slot.fixedEquip1) {
+                if (slot.equip1 != null) {
+                    freeCeTokens.add(ceVisualToken(slot.equip1, fixed = false, isSupport = false, quest, dataset))
+                } else if (slot.servantId != null) {
+                    emptyEquip1Count++
+                }
             }
             if (!slot.fixedEquip3 && slot.enableGrand && slot.equip3 != null) {
+                freeGrandCeCount++
                 freeCeTokens.add(ceVisualToken(slot.equip3, fixed = false, isSupport = false, quest, dataset))
             }
         }
@@ -3405,6 +3618,10 @@ private fun visualUnpinnedKey(
         append(freeServantTokens.joinToString(","))
         append("|CE:")
         append(freeCeTokens.joinToString(","))
+        append("|EMPTY1:")
+        append(emptyEquip1Count)
+        append("|G3:")
+        append(freeGrandCeCount)
     }
 }
 

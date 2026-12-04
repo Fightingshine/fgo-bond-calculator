@@ -329,4 +329,98 @@ class CeMultisetAlgorithmTest {
         assertTrue(supportSlot.equip1?.id != 999 && supportSlot.equip3?.id != 999, "国服未实装礼装 999 不得出现在助战")
         assertEquals(setOf(101, 9403520), setOfNotNull(supportSlot.equip1?.id, supportSlot.equip3?.id))
     }
+
+    @Test
+    fun `drops CE slots under tight COST to field more servants across all solver paths`() = runBlocking {
+        // 5 servants at cost=12 each (total 60), repeatable +10% CE at cost=12 each, maxCost=60:
+        // - 4 servants + 1 CE (cost 60): 4 * 1100 = 4400
+        // - 5 servants + 0 CEs (cost 60): 5 * 1000 = 5000 (strictly better by giving up ALL CE slots!)
+        val servants = (1..5).associateWith { id ->
+            ServantData(id, collectionNo = id, cost = 12, baseTraits = listOf(104))
+        }
+        val ce = CraftEssenceData(
+            id = 10, collectionNo = 10, cost = 12,
+            normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 100)),
+            mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 100))
+        )
+        val dataset = CompactBondDataset(
+            servants = servants,
+            craftEssences = mapOf(10 to ce),
+            maxFriendShipUpRatio = 5000,
+            userLevel = mapOf(1 to 60)
+        )
+        val quest = QuestPhaseData(id = 200, bond = 1000)
+        val formation = FormationSetup(List(5) { FormationSlotInput() })
+        val option = BondSolverOption(
+            maxCost = 60,
+            maxServants = 5,
+            favoriteSvtOnly = false,
+            favoriteSvtEquipOnly = false,
+            maxBond = 0,
+            releaseReference = ReleaseReference.JP,
+            frontlineBonus = false
+        )
+
+        for (path in listOf(SolverPathMode.FORCE_CE_FIRST, SolverPathMode.FORCE_CE_STREAM, SolverPathMode.FORCE_GENERAL)) {
+            val res = FormationBondSolver(dataset).solveProgressively(quest, formation, option, null, forcePath = path).last().result!!
+            assertTrue(res.provenOptimal, "path=$path")
+            assertEquals(5000, res.best?.totalBond, "path=$path 应放弃全部礼装位上满 5 从者")
+            assertEquals(60, res.best?.totalCost, "path=$path")
+            assertEquals(5, res.best?.slots?.count { it.servantId != null }, "path=$path")
+            assertEquals(0, res.best?.slots?.count { it.equip1 != null }, "path=$path")
+        }
+    }
+
+    @Test
+    fun `empty own slot with grandSvt picks best Grand servant and zero-cost equip3 while dropping equip1`() = runBlocking {
+        // 3 servants (cost 16, 12, 12 = 40), 2 unique +20% CEs (cost 12 each), maxCost=52:
+        // Slot #1 empty + grandSvt=true -> solver must put a servant in #1, assign 1 CE to equip1 (12 cost)
+        // and 1 CE to equip3 (0 cost), leaving 2 equip1 slots empty (40 + 12 = 52 <= 52), achieving 3 * 1400 = 4200!
+        val servants = mapOf(
+            1 to ServantData(1, collectionNo = 1, cost = 16, baseTraits = listOf(104, 200)),
+            2 to ServantData(2, collectionNo = 2, cost = 12, baseTraits = listOf(104, 200)),
+            3 to ServantData(3, collectionNo = 3, cost = 12, baseTraits = listOf(104, 200))
+        )
+        val ce1 = CraftEssenceData(
+            id = 51, collectionNo = 51, cost = 12, hasTraitBondEffect = true,
+            normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 200, targetOrAll = listOf(listOf(200)))),
+            mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 200, targetOrAll = listOf(listOf(200))))
+        )
+        val ce2 = CraftEssenceData(
+            id = 52, collectionNo = 52, cost = 12, hasTraitBondEffect = true,
+            normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 200, targetOrAll = listOf(listOf(104)))),
+            mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 200, targetOrAll = listOf(listOf(104))))
+        )
+        val dataset = CompactBondDataset(
+            servants = servants,
+            craftEssences = mapOf(51 to ce1, 52 to ce2),
+            maxFriendShipUpRatio = 5000,
+            userLevel = mapOf(1 to 52)
+        )
+        val quest = QuestPhaseData(id = 94151247, bond = 1000, isUseGrandBoard = true)
+        val formation = FormationSetup(listOf(
+            FormationSlotInput(grandSvt = true),
+            FormationSlotInput(),
+            FormationSlotInput()
+        ))
+        val option = BondSolverOption(
+            maxCost = 52,
+            maxServants = 3,
+            favoriteSvtOnly = false,
+            favoriteSvtEquipOnly = false,
+            maxBond = 0,
+            releaseReference = ReleaseReference.JP,
+            frontlineBonus = false
+        )
+
+        val res = FormationBondSolver(dataset).solveProgressively(quest, formation, option, null, forcePath = SolverPathMode.AUTO).last().result!!
+        assertTrue(res.provenOptimal)
+        assertTrue(res.isCeFirst)
+        assertEquals(4200, res.best?.totalBond)
+        assertEquals(52, res.best?.totalCost)
+        assertTrue(res.best!!.slots[0].enableGrand)
+        assertTrue(res.best!!.slots[0].equip3 != null)
+        assertEquals(1, res.best!!.slots.count { !it.isSupport && it.equip1 != null })
+        assertEquals(2, res.best!!.slots.count { !it.isSupport && it.servantId != null && it.equip1 == null })
+    }
 }
