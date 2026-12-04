@@ -1,0 +1,227 @@
+package com.fgo.bond.core.solver
+
+import com.fgo.bond.core.model.*
+import com.fgo.bond.core.rules.*
+
+internal object CeFirstProblemBuilder {
+    fun build(
+        dataset: CompactBondDataset,
+        quest: QuestPhaseData,
+        option: BondSolverOption,
+        prepared: PreparedCandidates
+    ): CeFirstProblem? {
+        val release = BondReleaseRules.resolve(option.releaseReference, quest)
+        val traitsAt = prepared.positions.map { position ->
+            position.servants.mapNotNull { (id, limit) ->
+                val servant = id?.let(dataset.servants::get) ?: return@mapNotNull null
+                BondReleaseRules.traits(dataset, servant, limit ?: 4, quest.logicEventId, release).distinct().sorted()
+            }
+        }
+        val profileByTraits = linkedMapOf<List<Int>, Int>()
+        val profiles = mutableListOf<CeReceiverProfile>()
+        fun profile(traits: List<Int>): Int = profileByTraits.getOrPut(traits) {
+            profiles += CeReceiverProfile(traits)
+            profiles.lastIndex
+        }
+        traitsAt.flatten().forEach(::profile)
+
+        val optionsByPosition = prepared.positions.map { position ->
+            val bonus = option.svtBonus.getOrNull(position.position) ?: SlotCustomBonus()
+            position.servants.mapNotNull { (id, limit) ->
+                val servant = id?.let(dataset.servants::get) ?: return@mapNotNull null
+                val count = limit ?: 4
+                val traits = BondReleaseRules.traits(dataset, servant, count, quest.logicEventId, release)
+                    .distinct().sorted()
+                val passive = if (!position.input.isSupport && option.enableEvent && !quest.isCustom) {
+                    BondReleaseRules.resolveBondEventSkills(servant, quest).flatMap { it.bondEffects }
+                        .filter { effect ->
+                            effect.scope == BondEffectScope.SELF &&
+                                BondEffectExtractor.wearerMatches(effect, traits) &&
+                                BondEffectExtractor.targetMatches(effect, traits) }
+                } else emptyList()
+                val campaignRate = if (quest.isCustom) 0 else
+                    BondEventInspector.campaignBonusesFor(dataset, quest, option, servant.id).sumOf { it.second }
+                CeFirstServant(
+                    servant.id, count, BondNumericKernel.servantCost(servant, count), profile(traits),
+                    bonus.addRate + campaignRate + passive.sumOf { it.rate },
+                    bonus.addValue + passive.sumOf { it.value },
+                    position.fixedServant && bonus.isBondReachLimit,
+                    servant.id in position.freeGrandEligibleIds
+                )
+            }
+        }
+        val fixedIdentities = prepared.positions.filterNot { it.input.isSupport }.flatMap { position ->
+            listOfNotNull(position.input.equip1?.id,
+                if (quest.isUseGrandBoard && position.input.grandSvt) position.input.equip3?.id else null)
+        }.filter { id -> dataset.craftEssences[id]?.let(BondCeIdentityMatcher::isUnique) == true }
+            .map(BondCeIdentityMatcher::identityOf).toSet()
+        val ceClasses = CeFirstOwnCeBuilder.build(dataset, quest, prepared, profiles, fixedIdentities) ?: return null
+
+        val fixedRates = IntArray(profiles.size)
+        val fixedValues = IntArray(profiles.size)
+        val fixedSelfRate = IntArray(prepared.positions.size)
+        val fixedSelfValue = IntArray(prepared.positions.size)
+        var bond15 = 0
+        prepared.positions.forEachIndexed { index, position ->
+            val servant = optionsByPosition[index].singleOrNull()
+            if (position.input.isSupport) return@forEachIndexed
+            if (position.fixedServant && optionsByPosition[index].size > 1 &&
+                (position.input.equip1 != null || position.input.equip3 != null)) {
+                return null
+            }
+            val bonus = option.svtBonus.getOrNull(position.position) ?: SlotCustomBonus()
+            if (position.fixedServant && servant == null) {
+                return null
+            }
+            if (position.fixedServant && bonus.isBond15) bond15++
+            if (position.input.equip1 != null) {
+                if (addFixedCe(dataset, quest, position.input.equip1, position.input.isSupport, position.fixedServant,
+                    profiles, servant?.profile ?: 0, fixedRates, fixedValues, fixedSelfRate, fixedSelfValue, index) == null) {
+                    return null
+                }
+            }
+            if (quest.isUseGrandBoard && position.input.grandSvt && position.input.equip3 != null) {
+                if (addFixedCe(dataset, quest, position.input.equip3, position.input.isSupport, position.fixedServant,
+                    profiles, servant?.profile ?: 0, fixedRates, fixedValues, fixedSelfRate, fixedSelfValue, index) == null) {
+                    return null
+                }
+            }
+        }
+        if (bond15 > 0) fixedRates.indices.forEach { fixedRates[it] += bond15 * 250 }
+
+        val positions = prepared.positions.mapIndexed { index, position ->
+            val input = position.input
+            val fixedOwner = !input.isSupport && position.fixedServant
+            val fixed = optionsByPosition[index].map { candidate ->
+                if (!fixedOwner) candidate else candidate.copy(
+                    selfRate = candidate.selfRate + fixedSelfRate[index],
+                    selfValue = candidate.selfValue + fixedSelfValue[index]
+                )
+            }
+            val supportChoices = if (!input.isSupport) emptyList() else buildSupportChoices(
+                dataset, quest, prepared, profiles, input
+            )
+            if (input.isSupport && supportChoices.isEmpty()) {
+                return null
+            }
+            val grandActive = quest.isUseGrandBoard && input.grandSvt && (input.isSupport || fixedOwner)
+            CeFirstPosition(
+                position.position, input, position.fixedServant,
+                !input.isSupport && input.equip1 == null,
+                !input.isSupport && grandActive && input.equip3 == null,
+                autoGrand = false,
+                variableServant = !position.fixedServant || optionsByPosition[index].size > 1,
+                fixedCe1Cost = input.equip1?.let { dataset.craftEssences[it.id]?.cost ?: 0 } ?: 0,
+                servants = fixed,
+                supportChoices = supportChoices
+            )
+        }
+        val layouts = grandLayouts(quest, prepared, positions)
+        val ascensionRepricedCost = prepared.positions.indices.sumOf { index ->
+            val position = prepared.positions[index]
+            if (position.fixedServant && optionsByPosition[index].size > 1) {
+                val servantId = position.input.servantId ?: return@sumOf 0
+                dataset.servants[servantId]?.let { BondNumericKernel.servantCost(it, position.input.limitCount) } ?: 0
+            } else 0
+        }
+        val fixedCost = prepared.fixedCost - ascensionRepricedCost
+        val cost = maxOf(0, prepared.maxCost)
+        val estimate = layouts.sumOf { layout -> CeFirstCombinationCounter.count(ceClasses, positions, layout, cost - fixedCost) }
+        return CeFirstProblem(
+            positions, ceClasses, fixedIdentities, profiles, fixedRates, fixedValues, quest.bond, dataset.maxFriendShipUpRatio,
+            IntArray(positions.size) { index ->
+                if (!option.frontlineBonus) 0 else (if (positions[index].position < 3 && !positions[index].support) 200 else 0) +
+                    prepared.positions.count { it.input.isSupport && it.position < 3 } * 40
+            }, option.teapotTimes, cost, fixedCost,
+            prepared.fixedGrandCount, prepared.maxGrand, layouts, estimate
+        )
+    }
+
+    private fun addFixedCe(
+        dataset: CompactBondDataset,
+        quest: QuestPhaseData,
+        choice: SolvedCe,
+        support: Boolean,
+        fixedServant: Boolean,
+        profiles: List<CeReceiverProfile>,
+        wearerProfile: Int,
+        rates: IntArray,
+        values: IntArray,
+        selfRates: IntArray,
+        selfValues: IntArray,
+        position: Int
+    ): Boolean? {
+        val ce = dataset.craftEssences[choice.id] ?: return true
+        val wearer = if (support) emptyList() else profiles[wearerProfile].traits
+        val effects = BondEffectExtractor.extractAll(ce, choice.limitBreak, quest, support)
+        if (!support && !fixedServant && effects.any { !CandidatePreparer.isFreeEffect(it) }) return null
+        for (effect in effects) {
+            if (!BondEffectExtractor.wearerMatches(effect, wearer)) continue
+            if (effect.scope == BondEffectScope.SELF) {
+                if (!fixedServant || support) continue
+                if (BondEffectExtractor.targetMatches(effect, wearer)) {
+                    selfRates[position] += effect.rate
+                    selfValues[position] += effect.value
+                }
+            } else for (target in profiles.indices) {
+                if (BondEffectExtractor.targetMatches(effect, profiles[target].traits)) {
+                    rates[target] += effect.rate
+                    values[target] += effect.value
+                }
+            }
+        }
+        return true
+    }
+
+    private fun buildSupportChoices(
+        dataset: CompactBondDataset,
+        quest: QuestPhaseData,
+        prepared: PreparedCandidates,
+        profiles: List<CeReceiverProfile>,
+        input: FormationSlotInput
+    ): List<CeFirstSupportChoice> {
+        val grand = quest.isUseGrandBoard && input.grandSvt
+        val first = if (input.equip1 != null) listOf(input.equip1 to true) else
+            listOf(null to false) + prepared.supportCePool.map { SolvedCe(it.ce.id, it.limitBreak) to false }
+        val third = if (!grand) listOf(null to false) else if (input.equip3 != null) listOf(input.equip3 to true) else
+            listOf(null to false) + prepared.supportCePool.map { SolvedCe(it.ce.id, it.limitBreak) to false }
+        val result = mutableListOf<CeFirstSupportChoice>()
+        for ((firstCe, firstFixed) in first) for ((thirdCe, thirdFixed) in third) {
+            val identities = listOfNotNull(firstCe?.id, thirdCe?.id).filter { id ->
+                dataset.craftEssences[id]?.let(BondCeIdentityMatcher::isUnique) == true
+            }.map(BondCeIdentityMatcher::identityOf)
+            if (identities.size != identities.distinct().size) continue
+            val rates = IntArray(profiles.size)
+            val values = IntArray(profiles.size)
+            var compatible = true
+            for ((choice, fixed) in listOfNotNull(firstCe?.let { it to firstFixed }, thirdCe?.let { it to thirdFixed })) {
+                val ce = dataset.craftEssences[choice.id] ?: continue
+                val effects = BondEffectExtractor.extractAll(ce, choice.limitBreak, quest, true)
+                if (!fixed && effects.any { !SolverConcreteScorer.isFreeCeEffect(it) }) {
+                    compatible = false
+                    break
+                }
+                for (effect in effects) for (profile in profiles.indices) {
+                    if (BondEffectExtractor.targetMatches(effect, profiles[profile].traits)) {
+                        if (effect.scope == BondEffectScope.TEAM) {
+                            rates[profile] += effect.rate
+                            values[profile] += effect.value
+                        }
+                    }
+                }
+            }
+            if (!compatible) continue
+            result += CeFirstSupportChoice(firstCe, thirdCe,
+                firstCe?.let { mapOf(it.id to it.limitBreak) }.orEmpty(),
+                thirdCe?.let { mapOf(it.id to it.limitBreak) }.orEmpty(), rates, values)
+        }
+        return result.distinctBy { it.equip1 to it.equip3 }
+    }
+
+    private fun grandLayouts(quest: QuestPhaseData, prepared: PreparedCandidates, positions: List<CeFirstPosition>): List<Set<Int>> {
+        if (BondGrandRules.forQuest(quest) == null) return listOf(emptySet())
+        val free = positions.filter { !it.support && !it.fixedServant && it.servants.any(CeFirstServant::grandEligible) }.map { it.position }
+        return GrandFormationSolver.layouts(quest, (prepared.maxGrand - prepared.fixedGrandCount).coerceAtLeast(0), free)
+    }
+
+}
