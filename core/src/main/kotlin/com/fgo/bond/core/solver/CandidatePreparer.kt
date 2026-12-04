@@ -81,25 +81,90 @@ internal object CandidatePreparer {
             }
         }
         val summary = CandidateCesSummary(traitRestricted.toList(), limited.toList(), repeatable.toList())
-        val positions = buildPositionCandidates(dataset, quest, formation, option, account, servants, release)
-        val combinations = CombinationCounter.product(servants.size.toLong().coerceAtLeast(1), ces.size.toLong().coerceAtLeast(1))
-        val fixedGrandCount = formation.slots.take(option.maxServants.coerceIn(1, 6)).count { !it.isSupport && it.servantId != null && it.grandSvt }
-        val maxGrand = BondGrandRules.forQuest(quest)?.ownedLimit(option.maxGrandServants) ?: 0
         val ownedPool = mergeFreeVariants(ces.filter { it.ownEffects.isNotEmpty() }, support = false)
         val supportPool = mergeFreeVariants(ces.filter { it.supportEffects.isNotEmpty() }, support = true)
+        val relevantTraits = collectRelevantTraits(dataset, quest, formation, option, servants, ownedPool, supportPool)
+        val positions = buildPositionCandidates(dataset, quest, formation, option, account, servants, release, relevantTraits)
+        val combinations = CombinationCounter.product(servants.size.toLong().coerceAtLeast(1), ces.size.toLong().coerceAtLeast(1))
+        val fixedGrandCount = formation.slots.take(option.maxServants.coerceIn(1, 6)).count { !it.isSupport && it.servantId != null && it.grandSvt }
+        val maxGrand = BondGrandRules.forQuest(quest)?.ownedLimit(option.maxGrandServants)
+            ?: if (quest.isUseGrandBoard) fixedGrandCount else 0
         return PreparedCandidates(positions, ces, summary, fixedCost, max, combinations, fixedGrandCount, maxGrand, ownedPool, supportPool)
+    }
+
+    internal fun collectRelevantTraits(
+        dataset: CompactBondDataset,
+        quest: QuestPhaseData,
+        formation: FormationSetup,
+        option: BondSolverOption,
+        servants: List<ServantData>,
+        ownedPool: List<CandidateCe>,
+        supportPool: List<CandidateCe>
+    ): Set<Int> {
+        val relevant = HashSet<Int>()
+        fun addEffects(effects: List<BondEffectData>) {
+            for (effect in effects) {
+                for (t in effect.wearerActIndiv) if (t != 0) relevant += kotlin.math.abs(t)
+                if (effect.wearerRequiredIndiv != 0) relevant += kotlin.math.abs(effect.wearerRequiredIndiv)
+                for (group in effect.targetOrAll) for (t in group) if (t != 0) relevant += kotlin.math.abs(t)
+                for (t in effect.targetPartial) if (t != 0) relevant += kotlin.math.abs(t)
+            }
+        }
+        for (ce in ownedPool) addEffects(ce.ownEffects)
+        for (ce in supportPool) addEffects(ce.supportEffects)
+        for (slot in formation.slots.take(option.maxServants.coerceIn(1, 6))) {
+            slot.equip1?.let { choice ->
+                dataset.craftEssences[choice.id]?.let { ce ->
+                    addEffects(BondEffectExtractor.extractAll(ce, choice.limitBreak, quest, slot.isSupport))
+                }
+            }
+            if (quest.isUseGrandBoard && slot.grandSvt) {
+                slot.equip3?.let { choice ->
+                    dataset.craftEssences[choice.id]?.let { ce ->
+                        addEffects(BondEffectExtractor.extractAll(ce, choice.limitBreak, quest, slot.isSupport))
+                    }
+                }
+            }
+            if (!slot.isSupport && slot.servantId != null && !quest.isCustom && option.enableEvent) {
+                dataset.servants[slot.servantId]?.let { svt ->
+                    BondReleaseRules.resolveBondEventSkills(svt, quest).forEach { addEffects(it.bondEffects) }
+                }
+            }
+        }
+        if (!quest.isCustom && option.enableEvent) {
+            for (svt in servants) {
+                BondReleaseRules.resolveBondEventSkills(svt, quest).forEach { addEffects(it.bondEffects) }
+            }
+        }
+        for (restriction in quest.restrictions) {
+            for (t in restriction.targetVals) if (t != 0) relevant += kotlin.math.abs(t)
+        }
+        return relevant
+    }
+
+    internal fun projectTraits(rawTraits: List<Int>, relevantTraits: Set<Int>): List<Int> {
+        if (rawTraits.isEmpty()) return emptyList()
+        val projected = rawTraits.filter { it in relevantTraits }
+        return projected.ifEmpty { listOf(0) }
     }
 
     private fun buildPositionCandidates(dataset: CompactBondDataset, quest: QuestPhaseData, formation: FormationSetup,
                                         option: BondSolverOption, account: UserAccountProfile?, freeServants: List<ServantData>,
-                                        reference: ReleaseReference): List<PreparedPosition> {
+                                        reference: ReleaseReference, relevantTraits: Set<Int>): List<PreparedPosition> {
         val releasedCostumes = BondReleaseRules.releasedCostumeIds(dataset, reference.region)
         val fixedServantIds = formation.slots.take(option.maxServants.coerceIn(1, 6))
             .filter { !it.isSupport }.mapNotNull { it.servantId }.toSet()
+        val grandEligibleSet = if (quest.isUseGrandBoard) {
+            freeServants.filter { servant ->
+                account?.ownedServants?.get(servant.id)?.let { it.owned && it.grandSvt } == true
+            }.map { it.id }.toSet()
+        } else emptySet()
         val groupedFree = freeServants.flatMap { servant ->
-            BondReleaseRules.ascensionLimits(servant, releasedCostumes).map { limit -> servant to limit }
+            BondReleaseRules.ascensionLimits(servant, releasedCostumes)
+                .groupBy { limit -> servantVariantKey(dataset, quest, option, servant, limit, reference, relevantTraits, servant.id in grandEligibleSet) }
+                .values.map { limits -> servant to limits.first() }
         }.filter { it.first.id !in fixedServantIds }
-            .groupBy { (servant, limit) -> servantVariantKey(dataset, quest, option, servant, limit, reference) }
+            .groupBy { (servant, limit) -> servantVariantKey(dataset, quest, option, servant, limit, reference, relevantTraits, servant.id in grandEligibleSet) }
             .values.flatMap { group -> group.sortedWith(compareBy({ it.first.id }, { it.second })).take(6) }
         return formation.slots.take(option.maxServants.coerceIn(1, 6)).mapIndexed { position, input ->
             val support = input.isSupport
@@ -108,28 +173,34 @@ internal object CandidatePreparer {
                 support -> listOf(null to null)
                 fixed -> {
                     val servant = dataset.servants[input.servantId]
-                    val limits = if (servant != null && option.searchFixedAscensions) BondReleaseRules.ascensionLimits(servant, releasedCostumes)
-                        else listOf(input.limitCount)
+                    val limits = if (servant != null && option.searchFixedAscensions) {
+                        BondReleaseRules.ascensionLimits(servant, releasedCostumes)
+                            .groupBy { limit -> servantVariantKey(dataset, quest, option, servant, limit, reference, relevantTraits, input.grandSvt) }
+                            .values
+                            .map { group -> if (input.limitCount in group) input.limitCount else group.first() }
+                    } else listOf(input.limitCount)
                     limits.map { input.servantId to it }
                 }
                 else -> listOf(null to null) + groupedFree.map { (servant, limit) -> servant.id to limit }
             }
-            val grandIds = if (quest.isUseGrandBoard && !support && !fixed) freeServants.filter { servant ->
-                account?.ownedServants?.get(servant.id)?.let { it.owned && it.grandSvt } == true
-            }.map { it.id }.filter { id -> groupedFree.any { it.first.id == id } }.toSet() else emptySet()
+            val grandIds = if (quest.isUseGrandBoard && !support && !fixed) {
+                groupedFree.map { it.first.id }.filter { it in grandEligibleSet }.toSet()
+            } else emptySet()
             PreparedPosition(position, input, fixed, ids, grandIds)
         }
     }
 
     private fun servantVariantKey(dataset: CompactBondDataset, quest: QuestPhaseData, option: BondSolverOption,
-                                  servant: ServantData, limit: Int, reference: ReleaseReference): String {
-        val traits = BondReleaseRules.traits(dataset, servant, limit, quest.logicEventId, reference)
+                                  servant: ServantData, limit: Int, reference: ReleaseReference,
+                                  relevantTraits: Set<Int>, grandEligible: Boolean): String {
+        val traits = projectTraits(BondReleaseRules.traits(dataset, servant, limit, quest.logicEventId, reference), relevantTraits)
         val passives = if (quest.isCustom || !option.enableEvent) emptyList() else
             BondReleaseRules.resolveBondEventSkills(servant, quest).flatMap { it.bondEffects }
         val campaign = if (quest.isCustom) emptyList() else
             BondEventInspector.campaignBonusesFor(dataset, quest, option, servant.id)
         return buildString {
             append(BondReleaseRules.getAscendedOverwriteCost(servant, limit)).append('|')
+            append(if (grandEligible) 'G' else 'N').append('|')
             append(traits.joinToString(",")).append('|')
             append(campaign.joinToString(",")).append('|')
             passives.forEach { effect ->

@@ -292,7 +292,8 @@ data class BondSolverOption(
     val maxCandidateTeams: Int = 100,
     val maxServants: Int = 6,
     val searchFixedAscensions: Boolean = true,
-    val maxGrandServants: Int? = null
+    val maxGrandServants: Int? = null,
+    val forceGrandBoard: Boolean = false
 )
 
 @Serializable

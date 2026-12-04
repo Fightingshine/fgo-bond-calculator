@@ -94,4 +94,54 @@ class CeMultisetAlgorithmTest {
         assertTrue(result.provenOptimal)
         assertTrue(!result.isCeFirst)
     }
+
+    @Test
+    fun `fixed grand servant with searchFixedAscensions stays on CE_FIRST and treats equip3 as zero cost`() = runBlocking {
+        val servants = mapOf(
+            1 to ServantData(1, collectionNo = 1, cost = 16, baseTraits = listOf(100), ascensionTraits = mapOf(1 to listOf(100, 200))),
+            2 to ServantData(2, collectionNo = 2, cost = 4, baseTraits = listOf(100))
+        )
+        val ce1 = CraftEssenceData(
+            id = 10, collectionNo = 10, cost = 12,
+            normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 100)),
+            mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 100))
+        )
+        val ce3 = CraftEssenceData(
+            id = 20, collectionNo = 20, cost = 12,
+            hasTraitBondEffect = true,
+            normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 250, targetOrAll = listOf(listOf(200)))),
+            mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 250, targetOrAll = listOf(listOf(200))))
+        )
+        val dataset = CompactBondDataset(
+            servants = servants,
+            craftEssences = mapOf(ce1.id to ce1, ce3.id to ce3),
+            maxFriendShipUpRatio = 5000,
+            userLevel = mapOf(1 to 112)
+        )
+        val quest = QuestPhaseData(id = 94137202, bond = 1000, isUseGrandBoard = true)
+        val formation = FormationSetup(listOf(
+            FormationSlotInput(servantId = 1, limitCount = 4, equip1 = SolvedCe(10, true), grandSvt = true),
+            FormationSlotInput()
+        ))
+        val option = BondSolverOption(
+            maxCost = 32, // 16 (svt1) + 12 (ce1) + 4 (svt2) + 0 (ce3 equip3) = 32; equip3 must NOT be blocked by cost=12!
+            maxServants = 2,
+            searchFixedAscensions = true,
+            favoriteSvtOnly = false,
+            favoriteSvtEquipOnly = false,
+            maxBond = 0,
+            releaseReference = ReleaseReference.JP,
+            frontlineBonus = false
+        )
+
+        val final = FormationBondSolver(dataset)
+            .solveProgressively(quest, formation, option, null, forcePath = SolverPathMode.AUTO)
+            .last()
+        val result = requireNotNull(final.result) { final.errorMessage.orEmpty() }
+        assertTrue(result.provenOptimal)
+        assertTrue(result.isCeFirst, "固定从者开启固定灵基搜索时仍应命中 CE-first 路径")
+        assertEquals(32, result.best?.totalCost)
+        assertEquals(20, result.best?.slots?.get(0)?.equip3?.id, "冠位第 2 张礼装 equip3 应计 0 COST 并成功装备")
+        assertEquals(1, result.best?.slots?.get(0)?.limitCount, "固定灵基搜索应自动切到带特性 200 的灵基 1")
+    }
 }

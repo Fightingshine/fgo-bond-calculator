@@ -39,6 +39,8 @@ data class FileVersion(
     val minHash: String = ""
 )
 
+const val CURRENT_DATASET_COMPILER_VERSION = 2
+
 @Serializable
 data class CompactBondDataset(
     val version: DataVersion = DataVersion(),
@@ -60,7 +62,8 @@ data class CompactBondDataset(
     val subEvents: Map<Int, List<Int>> = emptyMap(),
     val releasedAtByCollectionNo: Map<Int, Long> = emptyMap(),
     val traitNames: Map<Int, String> = emptyMap(),
-    val eventTraitNames: Map<Int, String> = emptyMap()
+    val eventTraitNames: Map<Int, String> = emptyMap(),
+    val compilerVersion: Int = 1
 )
 
 internal fun questPhaseKey(questId: Int, phase: Int): Long =

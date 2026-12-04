@@ -51,7 +51,12 @@ internal object CeFirstOwnCeBuilder {
                 variants.keys.associateWith(BondCeIdentityMatcher::identityOf), repeatable,
                 kind == "trait", members.first().ownEffects, rates, values)
         }
-        return result.sortedWith(compareBy<CeFirstCeClass>({ it.cost }, { it.rates.joinToString(",") }, { it.values.joinToString(",") }))
-            .mapIndexed { index, ce -> ce.copy(index = index) }
+        return result.sortedWith(
+            compareByDescending<CeFirstCeClass> { it.rates.maxOrNull() ?: 0 }
+                .thenByDescending { it.values.maxOrNull() ?: 0 }
+                .thenBy { it.cost }
+                .thenBy { it.rates.joinToString(",") }
+                .thenBy { it.values.joinToString(",") }
+        ).mapIndexed { index, ce -> ce.copy(index = index) }
     }
 }

@@ -143,14 +143,15 @@ class ChaldeaDatasetCompiler {
             groups.map { EventQuestGroup(it.key, it.value) }, regions(mappings["entity_release"]), regions(mappings["costume_release"]),
             mappings["svt_trait_release"].obj().entrySet().mapNotNull { (key, value) -> key.toIntOrNull()?.let { it to regions(value) } }.toMap(),
             maxRate, levels, constData["cnReplace"].obj().entrySet().mapNotNull { (key, value) -> value.text()?.let { key to it } }.toMap(),
-            constData["subEvents"].obj().entrySet().mapNotNull { (key, value) -> key.toIntOrNull()?.let { it to value.ids() } }.toMap(), dates, names(mappings, "trait"), names(mappings, "event_trait"))
+            constData["subEvents"].obj().entrySet().mapNotNull { (key, value) -> key.toIntOrNull()?.let { it to value.ids() } }.toMap(), dates, names(mappings, "trait"), names(mappings, "event_trait"), CURRENT_DATASET_COMPILER_VERSION)
     }
 
     private fun servant(row: JsonObject, dates: Map<Int, Long>, mappings: JsonObject,
                         baseSkills: Map<Int, JsonObject>, baseFunctions: Map<Int, JsonObject>, entityType: String): ServantData {
         val id = row.num("id")
         val collection = row.num("collectionNo")
-        val type = row.str("type").ifBlank { entityType }
+        // Chaldea minified JSON omits default SvtType.normal; treat blank type as "normal".
+        val type = row.str("type").ifBlank { entityType }.ifBlank { "normal" }
         val name = row.str("name")
         val baseTraits = (row["traits"] ?: row["individuality"]).ids()
         val ascension = row["ascensionAdd"].obj()

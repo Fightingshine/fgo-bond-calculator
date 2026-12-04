@@ -263,10 +263,10 @@ fun QuestPickerDialog(
                         // Example ID quick helper
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "常用示例：",
+                                text = "常用：",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -275,7 +275,14 @@ fun QuestPickerDialog(
                                     questIdInput = "94137202"
                                     triggerIdLookup("94137202")
                                 },
-                                label = { Text("94137202") }
+                                label = { Text("94137202 月光") }
+                            )
+                            AssistChip(
+                                onClick = {
+                                    questIdInput = "4000801"
+                                    triggerIdLookup("4000801")
+                                },
+                                label = { Text("4000801 冠位") }
                             )
                         }
 

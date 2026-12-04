@@ -73,10 +73,55 @@ internal data class CeFirstProblem(
     val grandLayouts: List<Set<Int>>,
     val estimatedMultisets: Long
 ) {
-    val supportPositions: List<Int> get() = positions.indices.filter { positions[it].support }
-    val freeCe1Slots: List<Int> get() = positions.indices.filter { positions[it].freeCe1 }
+    val supportPositions: List<Int> = positions.indices.filter { positions[it].support }
+    val freeCe1Slots: List<Int> = positions.indices.filter { positions[it].freeCe1 }
     fun freeCe3Slots(layout: Set<Int>): List<Int> =
         layout.sorted() + positions.indices.filter { positions[it].freeCe3 && it !in layout }
+
+    val ownCeRateOrder: Array<IntArray> = Array(profiles.size) { profile ->
+        ownCes.indices
+            .filter { ownCes[it].rates[profile] > 0 }
+            .sortedByDescending { ownCes[it].rates[profile] }
+            .toIntArray()
+    }
+    val ownCeValueOrder: Array<IntArray> = Array(profiles.size) { profile ->
+        ownCes.indices
+            .filter { ownCes[it].values[profile] > 0 }
+            .sortedByDescending { ownCes[it].values[profile] }
+            .toIntArray()
+    }
+    val supportMaxRates: Array<IntArray> = Array(supportPositions.size) { i ->
+        val choices = positions[supportPositions[i]].supportChoices
+        IntArray(profiles.size) { p -> choices.maxOfOrNull { it.rates[p].coerceAtLeast(0) } ?: 0 }
+    }
+    val supportMaxValues: Array<IntArray> = Array(supportPositions.size) { i ->
+        val choices = positions[supportPositions[i]].supportChoices
+        IntArray(profiles.size) { p -> choices.maxOfOrNull { it.values[p].coerceAtLeast(0) } ?: 0 }
+    }
+    val upperBoundServants: Array<List<CeFirstServant>> = Array(positions.size) { pos ->
+        dedupeForUpperBound(positions[pos].servants)
+    }
+    val upperBoundGrandServants: Array<List<CeFirstServant>> = Array(positions.size) { pos ->
+        dedupeForUpperBound(positions[pos].servants.filter { it.grandEligible })
+    }
+
+    private fun dedupeForUpperBound(servants: List<CeFirstServant>): List<CeFirstServant> {
+        val active = servants.filterNot { it.bondLimit }
+        if (active.isEmpty()) return emptyList()
+        val result = ArrayList<CeFirstServant>()
+        for ((_, group) in active.groupBy { it.profile }) {
+            // Keep Pareto frontier over (selfRate, selfValue) per profile.
+            val sorted = group.sortedWith(compareByDescending<CeFirstServant> { it.selfRate }.thenByDescending { it.selfValue })
+            var maxVal = Int.MIN_VALUE
+            for (s in sorted) {
+                if (s.selfValue > maxVal) {
+                    result += s
+                    maxVal = s.selfValue
+                }
+            }
+        }
+        return result
+    }
 }
 
 internal data class CeFirstSelection(

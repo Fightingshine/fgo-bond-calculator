@@ -37,41 +37,40 @@ internal object CeFirstSelectionEnumerator {
         visitThird = third@{ start ->
             currentCoroutineContext().ensureActive()
             if (shouldPrune(selected1, selected3, supportIndexes, supportPositions.size)) return@third true
-            if (!emit()) return@third false
-            if (selected3.size >= slots3) return@third true
-            for (index in start until problem.ownCes.size) {
-                val ce = problem.ownCes[index]
-                if (!ce.repeatable && counts[index] >= ce.capacity) continue
-                if (problem.fixedCost + equip1Cost + ce.cost > problem.maxCost) continue
-                counts[index]++
-                selected3 += index
-                val keepGoing = visitThird(index)
-                selected3.removeAt(selected3.lastIndex)
-                counts[index]--
-                if (!keepGoing) return@third false
+            if (selected3.size < slots3) {
+                for (index in start until problem.ownCes.size) {
+                    val ce = problem.ownCes[index]
+                    if (!ce.repeatable && counts[index] >= ce.capacity) continue
+                    counts[index]++
+                    selected3 += index
+                    val keepGoing = visitThird(index)
+                    selected3.removeAt(selected3.lastIndex)
+                    counts[index]--
+                    if (!keepGoing) return@third false
+                }
             }
-            true
+            emit()
         }
 
         visitFirst = first@{ start ->
             currentCoroutineContext().ensureActive()
             if (shouldPrune(selected1, selected3, supportIndexes, supportPositions.size)) return@first true
-            if (!visitThird(0)) return@first false
-            if (selected1.size >= slots1) return@first true
-            for (index in start until problem.ownCes.size) {
-                val ce = problem.ownCes[index]
-                if (!ce.repeatable && counts[index] >= ce.capacity) continue
-                if (problem.fixedCost + equip1Cost + ce.cost > problem.maxCost) continue
-                counts[index]++
-                selected1 += index
-                equip1Cost += ce.cost
-                val keepGoing = visitFirst(index)
-                equip1Cost -= ce.cost
-                selected1.removeAt(selected1.lastIndex)
-                counts[index]--
-                if (!keepGoing) return@first false
+            if (selected1.size < slots1) {
+                for (index in start until problem.ownCes.size) {
+                    val ce = problem.ownCes[index]
+                    if (!ce.repeatable && counts[index] >= ce.capacity) continue
+                    if (problem.fixedCost + equip1Cost + ce.cost > problem.maxCost) continue
+                    counts[index]++
+                    selected1 += index
+                    equip1Cost += ce.cost
+                    val keepGoing = visitFirst(index)
+                    equip1Cost -= ce.cost
+                    selected1.removeAt(selected1.lastIndex)
+                    counts[index]--
+                    if (!keepGoing) return@first false
+                }
             }
-            true
+            visitThird(0)
         }
 
         suspend fun supports(index: Int): Boolean {

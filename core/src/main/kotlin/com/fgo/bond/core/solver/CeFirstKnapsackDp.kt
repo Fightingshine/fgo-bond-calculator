@@ -81,20 +81,26 @@ internal object CeFirstKnapsackDp {
         var ticks = 0
         for (choices in byId.values) {
             ctx.ensureActive()
-            val snapshot = Array(masks) { mask -> table[mask].copyOf() }
-            for (mask in 0 until masks) for (cost in 0..maxBudget) {
-                val cell = snapshot[mask][cost] ?: continue
-                for (choice in choices) {
-                    if (++ticks and 63 == 0) ctx.ensureActive()
-                    val bit = 1 shl choice.position
-                    if (mask and bit != 0) continue
-                    val nextCost = cost + choice.cost
-                    if (nextCost > maxBudget) continue
-                    val nextMask = mask or bit
-                    val nextScore = cell.score + choice.score
-                    val old = table[nextMask][nextCost]
-                    if (old == null || nextScore > old.score) {
-                        table[nextMask][nextCost] = Cell(nextScore, cell, choice)
+            // Reverse mask sweep guarantees each servant id is used at most once without copying table.
+            for (mask in masks - 1 downTo 0) {
+                val row = table[mask]
+                for (cost in 0..maxBudget) {
+                    val cell = row[cost] ?: continue
+                    for (choiceIndex in choices.indices) {
+                        val choice = choices[choiceIndex]
+                        if (++ticks and 255 == 0) ctx.ensureActive()
+                        val bit = 1 shl choice.position
+                        if (mask and bit != 0) continue
+                        val nextCost = cost + choice.cost
+                        if (nextCost > maxBudget) continue
+                        val nextMask = mask or bit
+                        val nextScore = cell.score + choice.score
+                        val old = table[nextMask][nextCost]
+                        if (old == null || nextScore > old.score ||
+                            (nextScore == old.score && old.choice != null && choice.position > old.choice.position)
+                        ) {
+                            table[nextMask][nextCost] = Cell(nextScore, cell, choice)
+                        }
                     }
                 }
             }
@@ -195,7 +201,10 @@ internal object CeFirstKnapsackDp {
                 enableGrand = quest.isUseGrandBoard && (input.grandSvt || index in selection.layout))
             val servant = allocation[index]
             if (servant != null) {
-                val candidates = position.servants.filter { it.cost == servant.cost && it.profile == servant.profile }
+                val candidates = position.servants.filter {
+                    it.cost == servant.cost && it.profile == servant.profile &&
+                        it.selfRate == servant.selfRate && it.selfValue == servant.selfValue
+                }
                 val variants = candidates.groupBy { it.id }.mapValues { (_, group) -> group.map { it.limit }.minOrNull() ?: servant.limit }
                 slot = slot.copy(servantId = servant.id, limitCount = servant.limit,
                     servantCandidates = candidates.map { it.id }.distinct().sorted(), servantVariants = variants)

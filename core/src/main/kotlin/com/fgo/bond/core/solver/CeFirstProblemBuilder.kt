@@ -11,10 +11,22 @@ internal object CeFirstProblemBuilder {
         prepared: PreparedCandidates
     ): CeFirstProblem? {
         val release = BondReleaseRules.resolve(option.releaseReference, quest)
+        val relevantTraits = CandidatePreparer.collectRelevantTraits(
+            dataset = dataset,
+            quest = quest,
+            formation = FormationSetup(prepared.positions.map { it.input }),
+            option = option,
+            servants = prepared.positions.flatMap { pos -> pos.servants.mapNotNull { it.first?.let(dataset.servants::get) } }.distinctBy { it.id },
+            ownedPool = prepared.ownedCePool,
+            supportPool = prepared.supportCePool
+        )
         val traitsAt = prepared.positions.map { position ->
             position.servants.mapNotNull { (id, limit) ->
                 val servant = id?.let(dataset.servants::get) ?: return@mapNotNull null
-                BondReleaseRules.traits(dataset, servant, limit ?: 4, quest.logicEventId, release).distinct().sorted()
+                CandidatePreparer.projectTraits(
+                    BondReleaseRules.traits(dataset, servant, limit ?: 4, quest.logicEventId, release),
+                    relevantTraits
+                )
             }
         }
         val profileByTraits = linkedMapOf<List<Int>, Int>()
@@ -30,8 +42,10 @@ internal object CeFirstProblemBuilder {
             position.servants.mapNotNull { (id, limit) ->
                 val servant = id?.let(dataset.servants::get) ?: return@mapNotNull null
                 val count = limit ?: 4
-                val traits = BondReleaseRules.traits(dataset, servant, count, quest.logicEventId, release)
-                    .distinct().sorted()
+                val traits = CandidatePreparer.projectTraits(
+                    BondReleaseRules.traits(dataset, servant, count, quest.logicEventId, release),
+                    relevantTraits
+                )
                 val passive = if (!position.input.isSupport && option.enableEvent && !quest.isCustom) {
                     BondReleaseRules.resolveBondEventSkills(servant, quest).flatMap { it.bondEffects }
                         .filter { effect ->
@@ -59,30 +73,28 @@ internal object CeFirstProblemBuilder {
 
         val fixedRates = IntArray(profiles.size)
         val fixedValues = IntArray(profiles.size)
-        val fixedSelfRate = IntArray(prepared.positions.size)
-        val fixedSelfValue = IntArray(prepared.positions.size)
+        val candidateSelfRates = optionsByPosition.map { IntArray(it.size) }
+        val candidateSelfValues = optionsByPosition.map { IntArray(it.size) }
         var bond15 = 0
         prepared.positions.forEachIndexed { index, position ->
-            val servant = optionsByPosition[index].singleOrNull()
             if (position.input.isSupport) return@forEachIndexed
-            if (position.fixedServant && optionsByPosition[index].size > 1 &&
-                (position.input.equip1 != null || position.input.equip3 != null)) {
+            val candidates = optionsByPosition[index]
+            if (position.fixedServant && candidates.isEmpty()) {
                 return null
             }
             val bonus = option.svtBonus.getOrNull(position.position) ?: SlotCustomBonus()
-            if (position.fixedServant && servant == null) {
-                return null
-            }
             if (position.fixedServant && bonus.isBond15) bond15++
             if (position.input.equip1 != null) {
-                if (addFixedCe(dataset, quest, position.input.equip1, position.input.isSupport, position.fixedServant,
-                    profiles, servant?.profile ?: 0, fixedRates, fixedValues, fixedSelfRate, fixedSelfValue, index) == null) {
+                if (addFixedCe(dataset, quest, position.input.equip1, position.fixedServant,
+                    profiles, candidates, fixedRates, fixedValues,
+                    candidateSelfRates[index], candidateSelfValues[index]) == null) {
                     return null
                 }
             }
             if (quest.isUseGrandBoard && position.input.grandSvt && position.input.equip3 != null) {
-                if (addFixedCe(dataset, quest, position.input.equip3, position.input.isSupport, position.fixedServant,
-                    profiles, servant?.profile ?: 0, fixedRates, fixedValues, fixedSelfRate, fixedSelfValue, index) == null) {
+                if (addFixedCe(dataset, quest, position.input.equip3, position.fixedServant,
+                    profiles, candidates, fixedRates, fixedValues,
+                    candidateSelfRates[index], candidateSelfValues[index]) == null) {
                     return null
                 }
             }
@@ -92,10 +104,10 @@ internal object CeFirstProblemBuilder {
         val positions = prepared.positions.mapIndexed { index, position ->
             val input = position.input
             val fixedOwner = !input.isSupport && position.fixedServant
-            val fixed = optionsByPosition[index].map { candidate ->
+            val fixed = optionsByPosition[index].mapIndexed { candidateIndex, candidate ->
                 if (!fixedOwner) candidate else candidate.copy(
-                    selfRate = candidate.selfRate + fixedSelfRate[index],
-                    selfValue = candidate.selfValue + fixedSelfValue[index]
+                    selfRate = candidate.selfRate + candidateSelfRates[index][candidateIndex],
+                    selfValue = candidate.selfValue + candidateSelfValues[index][candidateIndex]
                 )
             }
             val supportChoices = if (!input.isSupport) emptyList() else buildSupportChoices(
@@ -141,32 +153,45 @@ internal object CeFirstProblemBuilder {
         dataset: CompactBondDataset,
         quest: QuestPhaseData,
         choice: SolvedCe,
-        support: Boolean,
         fixedServant: Boolean,
         profiles: List<CeReceiverProfile>,
-        wearerProfile: Int,
+        candidates: List<CeFirstServant>,
         rates: IntArray,
         values: IntArray,
-        selfRates: IntArray,
-        selfValues: IntArray,
-        position: Int
+        candidateSelfRates: IntArray,
+        candidateSelfValues: IntArray
     ): Boolean? {
         val ce = dataset.craftEssences[choice.id] ?: return true
-        val wearer = if (support) emptyList() else profiles[wearerProfile].traits
-        val effects = BondEffectExtractor.extractAll(ce, choice.limitBreak, quest, support)
-        if (!support && !fixedServant && effects.any { !CandidatePreparer.isFreeEffect(it) }) return null
+        val effects = BondEffectExtractor.extractAll(ce, choice.limitBreak, quest, false)
+        if (!fixedServant && effects.any { !CandidatePreparer.isFreeEffect(it) }) return null
         for (effect in effects) {
-            if (!BondEffectExtractor.wearerMatches(effect, wearer)) continue
             if (effect.scope == BondEffectScope.SELF) {
-                if (!fixedServant || support) continue
-                if (BondEffectExtractor.targetMatches(effect, wearer)) {
-                    selfRates[position] += effect.rate
-                    selfValues[position] += effect.value
+                if (!fixedServant) return null
+                for (candidateIndex in candidates.indices) {
+                    val wearer = profiles[candidates[candidateIndex].profile].traits
+                    if (BondEffectExtractor.wearerMatches(effect, wearer) &&
+                        BondEffectExtractor.targetMatches(effect, wearer)
+                    ) {
+                        candidateSelfRates[candidateIndex] += effect.rate
+                        candidateSelfValues[candidateIndex] += effect.value
+                    }
                 }
-            } else for (target in profiles.indices) {
-                if (BondEffectExtractor.targetMatches(effect, profiles[target].traits)) {
-                    rates[target] += effect.rate
-                    values[target] += effect.value
+            } else {
+                val wearerActive = if (!fixedServant) {
+                    true
+                } else {
+                    val matches = candidates.map { candidate ->
+                        BondEffectExtractor.wearerMatches(effect, profiles[candidate.profile].traits)
+                    }.distinct()
+                    if (matches.size > 1) return null
+                    matches.single()
+                }
+                if (!wearerActive) continue
+                for (target in profiles.indices) {
+                    if (BondEffectExtractor.targetMatches(effect, profiles[target].traits)) {
+                        rates[target] += effect.rate
+                        values[target] += effect.value
+                    }
                 }
             }
         }
@@ -215,13 +240,21 @@ internal object CeFirstProblemBuilder {
                 firstCe?.let { mapOf(it.id to it.limitBreak) }.orEmpty(),
                 thirdCe?.let { mapOf(it.id to it.limitBreak) }.orEmpty(), rates, values)
         }
-        return result.distinctBy { it.equip1 to it.equip3 }
+        return result.distinctBy { it.equip1 to it.equip3 }.sortedWith(
+            compareByDescending<CeFirstSupportChoice> { it.rates.maxOrNull() ?: 0 }
+                .thenByDescending { it.values.maxOrNull() ?: 0 }
+                .thenBy { it.equip1 == null }
+                .thenBy { it.equip3 == null }
+                .thenBy { it.equip1?.id ?: Int.MAX_VALUE }
+                .thenBy { it.equip3?.id ?: Int.MAX_VALUE }
+        )
     }
 
     private fun grandLayouts(quest: QuestPhaseData, prepared: PreparedCandidates, positions: List<CeFirstPosition>): List<Set<Int>> {
         if (BondGrandRules.forQuest(quest) == null) return listOf(emptySet())
         val free = positions.filter { !it.support && !it.fixedServant && it.servants.any(CeFirstServant::grandEligible) }.map { it.position }
         return GrandFormationSolver.layouts(quest, (prepared.maxGrand - prepared.fixedGrandCount).coerceAtLeast(0), free)
+            .sortedByDescending { it.size }
     }
 
 }

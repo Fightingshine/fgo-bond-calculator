@@ -36,7 +36,24 @@ class DefaultDatasetRepository internal constructor(
 
     override suspend fun loadLocal(): CompactBondDataset? = withContext(Dispatchers.IO) {
         storeMutex.withLock {
-            val local = store.load()
+            var local = store.load()
+            if (local != null && local.dataset.compilerVersion < CURRENT_DATASET_COMPILER_VERSION) {
+                val version = local.dataset.version
+                val required = version.files.values.filter { it.key in shardKeys }
+                val cachedFiles = required.associate { entry -> entry.filename to File(store.rawCache, entry.filename) }
+                if (required.isNotEmpty() && cachedFiles.values.all { it.isFile }) {
+                    try {
+                        val rebuilt = compiler.compile(version, cachedFiles)
+                        val prepared = store.prepare(rebuilt, UUID.randomUUID().toString())
+                        withContext(NonCancellable) {
+                            store.commit(prepared, local) { verified -> local = verified }
+                            store.pruneSnapshots()
+                        }
+                    } catch (_: Exception) {
+                        // Fall back to existing snapshot; next syncFromRemote will recompile cleanly.
+                    }
+                }
+            }
             store.cleanup()
             local?.dataset.also { state.value = it }
         }
@@ -56,7 +73,7 @@ class DefaultDatasetRepository internal constructor(
             val version = syncClient.freezeVersion(hosts)
             val old = store.load()
             if (state.value == null && old != null) state.value = old.dataset
-            if (!forceFull && version == old?.dataset?.version) {
+            if (!forceFull && version == old?.dataset?.version && old.dataset.compilerVersion >= CURRENT_DATASET_COMPILER_VERSION) {
                 emit(DatasetSyncProgress.Completed(old.dataset, changed = false))
                 return@flow
             }

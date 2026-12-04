@@ -78,17 +78,24 @@ fun ServantPickerSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
     var ownedOnly by remember { mutableStateOf(false) }
+    var grandOnly by remember { mutableStateOf(false) }
     var selectedRarities by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var selectedClasses by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var selectedIds by remember(initialSelectedIds) { mutableStateOf(initialSelectedIds) }
 
-    val filteredServants = remember(dataset, account, searchQuery, ownedOnly, selectedRarities, selectedClasses) {
+    val grandCount = remember(account) {
+        account?.ownedServants?.values?.count { it.owned && it.grandSvt } ?: 0
+    }
+
+    val filteredServants = remember(dataset, account, searchQuery, ownedOnly, grandOnly, selectedRarities, selectedClasses) {
         val servants = dataset?.servants?.values ?: return@remember emptyList()
         val query = searchQuery.trim()
         servants.asSequence()
             .filter { it.isUserSvt }
             .filter { svt ->
-                if (ownedOnly && account != null) {
+                if (grandOnly && account != null) {
+                    account.ownedServants[svt.id]?.let { it.owned && it.grandSvt } == true
+                } else if (ownedOnly && account != null) {
                     account.ownedServants[svt.id]?.owned == true
                 } else {
                     true
@@ -208,6 +215,15 @@ fun ServantPickerSheet(
                         onClick = { ownedOnly = !ownedOnly },
                         label = { Text(if (account != null) "仅持有" else "仅持有(未导入)") }
                     )
+                }
+                if (grandCount > 0) {
+                    item(key = "grand") {
+                        FilterChip(
+                            selected = grandOnly,
+                            onClick = { grandOnly = !grandOnly },
+                            label = { Text("仅冠位($grandCount)") }
+                        )
+                    }
                 }
                 items(listOf(5, 4, 3, 2, 1, 0), key = { "rarity_$it" }) { rarity ->
                     val selected = rarity in selectedRarities

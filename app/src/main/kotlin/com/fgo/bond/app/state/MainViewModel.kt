@@ -306,6 +306,13 @@ class MainViewModel(
         }
     }
 
+    override fun setForceGrandBoard(enabled: Boolean) {
+        if (_uiState.value.option.forceGrandBoard == enabled) return
+        updateSharedInput { state ->
+            state.copy(option = state.option.copy(forceGrandBoard = enabled))
+        }
+    }
+
     // endregion
 
     // region Solver Limits & Filters
@@ -420,7 +427,7 @@ class MainViewModel(
             _uiState.update { it.copy(toastMessage = "请先同步基础游戏数据") }
             return
         }
-        val quest = state.resolvedQuest ?: run {
+        val rawQuest = state.resolvedQuest ?: run {
             val hint = if (state.questSummaryOnly != null) {
                 "当前仅有本地基础羁绊摘要，请联网解析完整关卡阶段或改用自定义羁绊"
             } else {
@@ -429,6 +436,7 @@ class MainViewModel(
             _uiState.update { it.copy(toastMessage = hint) }
             return
         }
+        val quest = effectiveQuest(rawQuest, state.option) ?: return
 
         val solveFormation = normalizeFormation(state.formation)
         val solveOption = BondEventInspector.syncOptionForQuest(
@@ -610,9 +618,9 @@ class MainViewModel(
     override suspend fun loadRecipientDetails(team: SolvedTeam, position: Int): RecipientBondDetails? {
         val state = _uiState.value
         val dataset = state.dataset ?: return null
-        val quest = state.resultQuest ?: state.resolvedQuest ?: return null
-        val formation = state.resultFormation ?: state.formation
         val option = state.resultOption ?: state.option
+        val quest = state.resultQuest ?: effectiveQuest(state.resolvedQuest, option) ?: return null
+        val formation = state.resultFormation ?: state.formation
         return withContext(Dispatchers.Default) {
             try {
                 FormationBondSolver(dataset).recipientDetails(quest, formation, option, team, position)
@@ -627,9 +635,9 @@ class MainViewModel(
     override suspend fun loadAscensionRequirement(team: SolvedTeam, position: Int): AscensionRequirement? {
         val state = _uiState.value
         val dataset = state.dataset ?: return null
-        val quest = state.resultQuest ?: state.resolvedQuest ?: return null
-        val formation = state.resultFormation ?: state.formation
         val option = state.resultOption ?: state.option
+        val quest = state.resultQuest ?: effectiveQuest(state.resolvedQuest, option) ?: return null
+        val formation = state.resultFormation ?: state.formation
         return withContext(Dispatchers.Default) {
             try {
                 FormationBondSolver(dataset).ascensionRequirement(quest, formation, option, team, position)
@@ -1176,13 +1184,20 @@ class MainViewModel(
         EMPTY_EVENT_PANEL
     }
 
+    private fun effectiveQuest(quest: QuestPhaseData?, option: BondSolverOption): QuestPhaseData? =
+        if (quest != null && option.forceGrandBoard && !quest.isUseGrandBoard) {
+            quest.copy(isUseGrandBoard = true)
+        } else {
+            quest
+        }
+
     private fun computeManualSummary(
         dataset: CompactBondDataset?,
         quest: QuestPhaseData?,
         formation: FormationSetup,
         option: BondSolverOption
     ): ManualFormationSummary = if (dataset != null) {
-        ManualBondCalculator.calculate(dataset, quest, formation, option)
+        ManualBondCalculator.calculate(dataset, effectiveQuest(quest, option), formation, option)
     } else {
         EMPTY_MANUAL_SUMMARY
     }

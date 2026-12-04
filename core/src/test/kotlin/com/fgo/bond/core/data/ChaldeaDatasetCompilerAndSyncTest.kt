@@ -460,6 +460,7 @@ class ChaldeaDatasetCompilerAndSyncTest {
         val peak = heapPools.sumOf { it.peakUsage.used }
         if (frozen != null) {
             assertTrue(compiled.servants.size > 400)
+            assertTrue(compiled.servants.values.count { it.isUserSvt } > 400)
             assertTrue(compiled.questMetadata.size > 10000)
             assertTrue(compiled.entityRelease.getValue(Region.CN).isNotEmpty())
             assertEquals(5000, compiled.maxFriendShipUpRatio)
@@ -469,6 +470,23 @@ class ChaldeaDatasetCompilerAndSyncTest {
             assertEquals(version.timestamp, store.load()?.dataset?.version?.timestamp)
             println("冻结分片=${files.size}，版本=${version.timestamp}，堆上限=${Runtime.getRuntime().maxMemory()}，编译堆池峰值合计=$peak，压缩快照=${candidate.file.length()}")
         }
+    }
+
+    @Test
+    fun `omitted servant type defaults to normal user servant`() = runBlocking {
+        val directory = java.nio.file.Files.createTempDirectory("bond-svt-default-type").toFile()
+        val fixture = Fixture(mapOf(
+            "servants" to """[
+                {"id":100100,"collectionNo":2,"name":"Artoria","classId":1,"rarity":5,"cost":16},
+                {"id":800100,"collectionNo":1,"type":"heroine","name":"Mash","classId":8,"rarity":4,"cost":0},
+                {"id":990001,"collectionNo":999,"type":"enemyCollectionDetail","name":"Boss","classId":7,"rarity":5,"cost":0}
+            ]"""
+        ))
+        val compiled = ChaldeaDatasetCompiler().compile(fixture.version, fixture.write(directory))
+        assertEquals(CURRENT_DATASET_COMPILER_VERSION, compiled.compilerVersion)
+        assertTrue(compiled.servants.getValue(100100).isUserSvt)
+        assertTrue(compiled.servants.getValue(800100).isUserSvt)
+        assertFalse(compiled.servants.getValue(990001).isUserSvt)
     }
 
 }

@@ -177,7 +177,8 @@ fun TeamInputTab(
                     state = state,
                     onOpenQuestPicker = { showQuestPicker = true },
                     onRetryQuest = actions::retryCurrentQuest,
-                    onSelectReleaseReference = actions::updateReleaseReference
+                    onSelectReleaseReference = actions::updateReleaseReference,
+                    onSetForceGrandBoard = actions::setForceGrandBoard
                 )
             }
 
@@ -268,7 +269,8 @@ fun TeamInputTab(
             dataset = state.dataset,
             account = state.account,
             hostConfig = state.hostConfig,
-            questIsUseGrandBoard = state.resolvedQuest?.isUseGrandBoard == true,
+            questIsUseGrandBoard = state.effectiveQuestIsUseGrandBoard,
+            onEnableGrandBoard = { actions.setForceGrandBoard(true) },
             onSave = { updated ->
                 editingSlotPosition = null
                 actions.updateSlot(pos, updated)
@@ -452,7 +454,8 @@ private fun QuestAndReleaseCard(
     state: MainUiState,
     onOpenQuestPicker: () -> Unit,
     onRetryQuest: () -> Unit,
-    onSelectReleaseReference: (ReleaseReference) -> Unit
+    onSelectReleaseReference: (ReleaseReference) -> Unit,
+    onSetForceGrandBoard: (Boolean) -> Unit
 ) {
     val resolved = state.resolvedQuest
     val summaryOnly = state.questSummaryOnly
@@ -677,6 +680,42 @@ private fun QuestAndReleaseCard(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
+        // Grand Board switch row (enables 2nd bond CE equip3 on Grand Servants)
+        val nativeGrandBoard = resolved?.isUseGrandBoard == true
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "启用冠位盘（冠位从者可带 2 张加成礼装）",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = if (nativeGrandBoard) {
+                        "当前关卡默认开启冠位盘，已启用第 2 张加成礼装（equip3 · 0 COST）"
+                    } else if (state.option.forceGrandBoard) {
+                        "已手动开启冠位盘，冠位从者的第 2 张加成礼装（equip3）将计入收益与求解"
+                    } else {
+                        "开启后可为冠位从者佩戴第 2 张羁绊礼装（equip3 · 不计 COST）"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(
+                checked = nativeGrandBoard || state.option.forceGrandBoard,
+                enabled = !nativeGrandBoard,
+                onCheckedChange = onSetForceGrandBoard
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
         // Release Reference selector row
         Row(
             modifier = Modifier
@@ -841,7 +880,7 @@ private fun FormationCardSection(
     val maxServants = state.option.maxServants.coerceIn(1, kSlotCount)
     val currentCost = state.manualSummary.totalCost
     val overCost = effectiveMaxCost > 0 && currentCost > effectiveMaxCost
-    val questHasGrandBoard = state.resolvedQuest?.isUseGrandBoard == true
+    val questHasGrandBoard = state.effectiveQuestIsUseGrandBoard
 
     SectionCard(
         title = "编队",
@@ -914,7 +953,7 @@ private fun FormationCardSection(
                         ?: slot.servantId?.let { state.dataset?.servants?.get(it) }
                     val ce1 = slot.equip1?.id?.let { state.dataset?.craftEssences?.get(it) }
                     val ce3 = slot.equip3?.id?.let { state.dataset?.craftEssences?.get(it) }
-                    val showEquip3 = questHasGrandBoard && slot.grandSvt
+                    val showEquip3 = slot.grandSvt && (questHasGrandBoard || slot.equip3 != null)
 
                     FormationSlotColumn(
                         position = position,

@@ -36,6 +36,7 @@ fun SlotEditorSheet(
     account: UserAccountProfile?,
     hostConfig: HostConfig,
     questIsUseGrandBoard: Boolean,
+    onEnableGrandBoard: () -> Unit = {},
     onSave: (FormationSlotInput) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit
@@ -75,7 +76,7 @@ fun SlotEditorSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 680.dp)
+                .fillMaxHeight(0.92f)
                 .navigationBarsPadding()
         ) {
             // Header
@@ -171,7 +172,7 @@ fun SlotEditorSheet(
                                 } else {
                                     null
                                 },
-                                isGrand = questIsUseGrandBoard && grandSvt,
+                                isGrand = grandSvt,
                                 isSupport = isSupport
                             )
                             Column(modifier = Modifier.weight(1f)) {
@@ -280,69 +281,99 @@ fun SlotEditorSheet(
                     }
                 )
 
-                // 5. Grand Board section (only when questIsUseGrandBoard == true)
-                if (questIsUseGrandBoard) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.25f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
+                // 5. Grand Servant & 2nd Bond CE (equip3) section — always visible like Chaldea
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.25f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     Text(
-                                        text = "冠位从者",
+                                        text = "冠位从者（可带第 2 张加成礼装）",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold
                                     )
-                                    Text(
-                                        text = if (isSupport) {
-                                            "开启后可为助战冠位配置第 3 礼装位（equip3，不计 COST）"
-                                        } else if (servantId == null) {
-                                            "请先选择自有从者，开启冠位后可启用第 3 礼装位（equip3）"
-                                        } else {
-                                            "开启后启用冠位第 3 礼装位（equip3，不计 COST）"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
-                                Spacer(Modifier.width(8.dp))
-                                Switch(
-                                    checked = grandSvt,
-                                    onCheckedChange = { enabled ->
-                                        grandSvt = enabled
-                                        if (!enabled) {
-                                            equip3 = null
-                                        }
-                                    }
+                                Text(
+                                    text = when {
+                                        isSupport -> "开启后可为助战冠位配置第 2 张加成礼装（equip3，不计 COST）"
+                                        ownedServant?.grandSvt == true -> "抓包数据已识别该从者为冠位从者，开启后可再带 1 张加成礼装（equip3，0 COST）"
+                                        servantId == null -> "开启后可在冠位盘中为该槽启用第 2 张加成礼装（equip3，0 COST）"
+                                        else -> "开启后启用冠位羁绊礼装位（equip3，第 2 张加成礼装，不计 COST）"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Spacer(Modifier.width(8.dp))
+                            Switch(
+                                checked = grandSvt,
+                                onCheckedChange = { enabled ->
+                                    grandSvt = enabled
+                                    if (!enabled) {
+                                        equip3 = null
+                                    }
+                                }
+                            )
+                        }
 
-                            if (grandSvt) {
-                                EquipEditorCard(
-                                    title = "冠位羁绊礼装（equip3 · 不计 COST）",
-                                    ce = ce3,
-                                    solvedCe = equip3,
-                                    hostConfig = hostConfig,
-                                    emptyHint = "留空交由求解器自动分配冠位礼装",
-                                    onPick = { showEquip3Picker = true },
-                                    onClear = { equip3 = null },
-                                    onToggleLimitBreak = { mlb ->
-                                        equip3 = equip3?.copy(limitBreak = mlb)
+                        if (grandSvt && !questIsUseGrandBoard) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "当前关卡未默认开启冠位盘，开启后第 2 张加成礼装才会生效",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    FilledTonalButton(
+                                        onClick = onEnableGrandBoard,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("立即开启", style = MaterialTheme.typography.labelSmall)
                                     }
-                                )
+                                }
                             }
+                        }
+
+                        if (grandSvt) {
+                            EquipEditorCard(
+                                title = "冠位羁绊礼装（equip3 · 第 2 张加成 · 0 COST）",
+                                ce = ce3,
+                                solvedCe = equip3,
+                                hostConfig = hostConfig,
+                                emptyHint = "留空交由求解器自动分配第 2 张羁绊礼装",
+                                onPick = { showEquip3Picker = true },
+                                onClear = { equip3 = null },
+                                onToggleLimitBreak = { mlb ->
+                                    equip3 = equip3?.copy(limitBreak = mlb)
+                                }
+                            )
                         }
                     }
                 }
+                Spacer(Modifier.height(12.dp))
             }
 
             HorizontalDivider()
@@ -381,16 +412,8 @@ fun SlotEditorSheet(
 
                 Button(
                     onClick = {
-                        val effectiveGrand = when {
-                            questIsUseGrandBoard -> grandSvt
-                            servantId == null && !isSupport -> false
-                            else -> slot.grandSvt
-                        }
-                        val effectiveEquip3 = when {
-                            questIsUseGrandBoard -> if (grandSvt) equip3 else null
-                            servantId == null && !isSupport -> null
-                            else -> slot.equip3
-                        }
+                        val effectiveGrand = if (servantId == null && !isSupport) false else grandSvt
+                        val effectiveEquip3 = if (effectiveGrand) equip3 else null
                         onSave(
                             FormationSlotInput(
                                 servantId = servantId,
@@ -424,11 +447,10 @@ fun SlotEditorSheet(
                 servantId = pickedId
                 dispServantId = null
                 limitCount = 4
-                if (!isSupport && questIsUseGrandBoard) {
+                if (!isSupport) {
                     val pickedOwned = account?.ownedServants?.get(pickedId)?.takeIf { it.owned }
-                    if (pickedOwned?.grandSvt == true) {
-                        grandSvt = true
-                    }
+                    grandSvt = pickedOwned?.grandSvt == true
+                    if (!grandSvt) equip3 = null
                 }
                 showServantPicker = false
             },

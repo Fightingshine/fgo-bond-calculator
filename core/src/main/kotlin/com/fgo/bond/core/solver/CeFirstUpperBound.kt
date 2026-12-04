@@ -9,73 +9,104 @@ internal object CeFirstUpperBound {
         supportChoiceIndexes: IntArray,
         supportCount: Int
     ): Int {
+        val profileCount = problem.profiles.size
         val rates = problem.fixedRates.copyOf()
         val values = problem.fixedValues.copyOf()
-        for (index in selected1 + selected3) {
-            val ce = problem.ownCes[index]
-            add(rates, ce.rates); add(values, ce.values)
+        val ownCes = problem.ownCes
+        val counts = IntArray(ownCes.size)
+        var selected1Cost = 0
+        for (i in selected1.indices) {
+            val idx = selected1[i]
+            val ce = ownCes[idx]
+            counts[idx]++
+            selected1Cost += ce.cost
+            add(rates, ce.rates)
+            add(values, ce.values)
+        }
+        for (i in selected3.indices) {
+            val idx = selected3[i]
+            val ce = ownCes[idx]
+            counts[idx]++
+            add(rates, ce.rates)
+            add(values, ce.values)
         }
         val supports = problem.supportPositions
         for (i in supports.indices) {
             if (i < supportCount) {
                 val choice = problem.positions[supports[i]].supportChoices[supportChoiceIndexes[i]]
-                add(rates, choice.rates); add(values, choice.values)
+                add(rates, choice.rates)
+                add(values, choice.values)
             } else {
-                val choices = problem.positions[supports[i]].supportChoices
-                for (profile in rates.indices) {
-                    rates[profile] += choices.maxOfOrNull { it.rates[profile].coerceAtLeast(0) } ?: 0
-                    values[profile] += choices.maxOfOrNull { it.values[profile].coerceAtLeast(0) } ?: 0
+                add(rates, problem.supportMaxRates[i])
+                add(values, problem.supportMaxValues[i])
+            }
+        }
+        val future1 = (problem.freeCe1Slots.size - selected1.size).coerceAtLeast(0)
+        val future3 = (problem.freeCe3Slots(layout).size - selected3.size).coerceAtLeast(0)
+        val remainingCeCost = problem.maxCost - problem.fixedCost - selected1Cost
+        if (future1 > 0 || future3 > 0) {
+            for (profile in 0 until profileCount) {
+                val rateOrder = problem.ownCeRateOrder[profile]
+                if (rateOrder.isNotEmpty()) {
+                    if (future1 > 0) rates[profile] += bestContribution(ownCes, rateOrder, profile, future1, counts, remainingCeCost, rate = true)
+                    if (future3 > 0) rates[profile] += bestContribution(ownCes, rateOrder, profile, future3, counts, -1, rate = true)
+                }
+                val valueOrder = problem.ownCeValueOrder[profile]
+                if (valueOrder.isNotEmpty()) {
+                    if (future1 > 0) values[profile] += bestContribution(ownCes, valueOrder, profile, future1, counts, remainingCeCost, rate = false)
+                    if (future3 > 0) values[profile] += bestContribution(ownCes, valueOrder, profile, future3, counts, -1, rate = false)
                 }
             }
         }
-        val counts = IntArray(problem.ownCes.size)
-        (selected1 + selected3).forEach { counts[it]++ }
-        val future1 = (problem.freeCe1Slots.size - selected1.size).coerceAtLeast(0)
-        val future3 = (problem.freeCe3Slots(layout).size - selected3.size).coerceAtLeast(0)
-        val remainingCeCost = problem.maxCost - problem.fixedCost - selected1.sumOf { problem.ownCes[it].cost }
-        for (profile in rates.indices) {
-            rates[profile] += bestContribution(problem, profile, future1, counts, remainingCeCost, rate = true)
-            values[profile] += bestContribution(problem, profile, future1, counts, remainingCeCost, rate = false)
-            rates[profile] += bestContribution(problem, profile, future3, counts, null, rate = true)
-            values[profile] += bestContribution(problem, profile, future3, counts, null, rate = false)
-        }
         var total = 0
-        for ((positionIndex, position) in problem.positions.withIndex()) {
+        val positions = problem.positions
+        for (positionIndex in positions.indices) {
+            val position = positions[positionIndex]
             if (position.support) continue
-            val candidates = position.servants.asSequence()
-                .filter { positionIndex !in layout || it.grandEligible }
-                .map { CeFirstKnapsackDp.score(problem, position, it, rates, values) }
-            total += maxOf(0, candidates.maxOrNull() ?: 0)
+            val candidates = if (positionIndex in layout) {
+                problem.upperBoundGrandServants[positionIndex]
+            } else {
+                problem.upperBoundServants[positionIndex]
+            }
+            var posBest = 0
+            for (i in candidates.indices) {
+                val s = CeFirstKnapsackDp.score(problem, position, candidates[i], rates, values)
+                if (s > posBest) posBest = s
+            }
+            total += posBest
         }
         return total
     }
 
     private fun bestContribution(
-        problem: CeFirstProblem,
+        ownCes: List<CeFirstCeClass>,
+        ordered: IntArray,
         profile: Int,
         slots: Int,
         counts: IntArray,
-        costLeft: Int?,
+        costLeft: Int,
         rate: Boolean
     ): Int {
-        if (slots <= 0) return 0
         var remaining = slots
         var result = 0
-        val ordered = problem.ownCes.indices.sortedByDescending { index ->
-            (if (rate) problem.ownCes[index].rates[profile] else problem.ownCes[index].values[profile]).coerceAtLeast(0)
-        }
-        for (index in ordered) {
-            if (remaining == 0) break
-            val ce = problem.ownCes[index]
-            if (costLeft != null && ce.cost > costLeft) continue
-            val value = (if (rate) ce.rates[profile] else ce.values[profile]).coerceAtLeast(0)
-            val amount = (if (ce.repeatable) remaining else (ce.capacity - counts[index]).coerceAtLeast(0)).coerceAtMost(remaining)
-            if (amount == 0 || value == 0) continue
+        for (k in ordered.indices) {
+            val index = ordered[k]
+            val ce = ownCes[index]
+            if (costLeft >= 0 && ce.cost > costLeft) continue
+            val value = if (rate) ce.rates[profile] else ce.values[profile]
+            val amount = if (ce.repeatable) remaining else {
+                val avail = ce.capacity - counts[index]
+                if (avail <= 0) 0 else if (avail < remaining) avail else remaining
+            }
+            if (amount == 0) continue
             result += amount * value
             remaining -= amount
+            if (remaining == 0) break
         }
         return result
     }
 
-    private fun add(target: IntArray, source: IntArray) = target.indices.forEach { target[it] += source[it] }
+    private fun add(target: IntArray, source: IntArray) {
+        for (i in target.indices) target[i] += source[i]
+    }
 }

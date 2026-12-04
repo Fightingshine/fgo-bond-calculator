@@ -50,6 +50,7 @@ data class MainUiState(
 ) {
     val isSolving: Boolean get() = runState == SolverRunUiState.RUNNING
     val needsInitialDataGuide: Boolean get() = initialized && dataset == null && !isSyncing
+    val effectiveQuestIsUseGrandBoard: Boolean get() = resolvedQuest?.isUseGrandBoard == true || option.forceGrandBoard
 }
 
 interface MainActions {
@@ -63,6 +64,7 @@ interface MainActions {
     fun retryCurrentQuest()
     fun selectCustomBond(baseBond: Int, isUseGrandBoard: Boolean)
     fun updateReleaseReference(reference: ReleaseReference)
+    fun setForceGrandBoard(enabled: Boolean)
 
     // Formation & Slot Bonus
     fun updateSlot(position: Int, slot: FormationSlotInput)

@@ -5,7 +5,7 @@ import com.fgo.bond.core.model.*
 /** Materialized unordered CE search; large forced requests use the bounded-memory traversal. */
 internal object CeFirstSolver {
     const val materializeThreshold = 250_000
-    const val probeThreshold = 20_000
+    const val probeThreshold = 64
 
     suspend fun solve(
         dataset: CompactBondDataset,

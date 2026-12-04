@@ -80,22 +80,43 @@ internal object CeFirstSearchEngine {
             if (materialized) {
                 val entries = ArrayList<Entry>()
                 val probeKeys = HashSet<String>()
-                CeFirstSelectionEnumerator.enumerate(problem, layout) { selection ->
+                var probedCount = 0
+                var enumTicks = 0
+                CeFirstSelectionEnumerator.enumerate(
+                    problem,
+                    layout,
+                    shouldPrune = { one, three, support, count ->
+                        if (probedCount < CeFirstSolver.probeThreshold) return@enumerate false
+                        val incumbent = best?.totalBond ?: return@enumerate false
+                        upper(layout, one, three, support, count) < incumbent
+                    }
+                ) { selection ->
                     if (maxNodes != null && visited >= maxNodes) {
                         exhausted = true
                         return@enumerate false
                     }
-                    if (entries.size < CeFirstSolver.probeThreshold) {
+                    if (probedCount < CeFirstSolver.probeThreshold) {
+                        probedCount++
                         visited++
                         probeKeys += selection.normalizedKey()
                         evaluate(selection)
+                        if (probedCount and 15 == 0) onProgress(visited)
+                    } else {
+                        val bound = upper(layout, selection.equip1Classes, selection.equip3Classes,
+                            selection.supportChoiceIndexes.toIntArray(), problem.supportPositions.size)
+                        val incumbent = best?.totalBond
+                        if (incumbent == null || bound >= incumbent) {
+                            entries += Entry(selection, bound)
+                        }
+                        if (++enumTicks and 255 == 0) {
+                            context.ensureActive()
+                            onProgress(visited)
+                        }
                     }
-                    entries += Entry(selection, upper(layout, selection.equip1Classes, selection.equip3Classes,
-                        selection.supportChoiceIndexes.toIntArray(), problem.supportPositions.size))
                     true
                 }
                 if (exhausted) break
-                if (entries.size > CeFirstSolver.probeThreshold) {
+                if (entries.isNotEmpty()) {
                     entries.sortWith(compareByDescending<Entry> { it.upper }.thenBy { it.selection.ceCost }
                         .thenBy { it.selection.normalizedKey() })
                 }
@@ -107,7 +128,7 @@ internal object CeFirstSearchEngine {
                         break
                     }
                     val incumbent = best?.totalBond
-                    if (entries.size > CeFirstSolver.probeThreshold && incumbent != null && entry.upper < incumbent) break
+                    if (incumbent != null && entry.upper < incumbent) break
                     visited++
                     evaluate(entry.selection)
                     ticks++
@@ -131,6 +152,7 @@ internal object CeFirstSearchEngine {
                         evaluate(selection)
                         probedKeys += selection.normalizedKey()
                         probe++
+                        if (probe and 15 == 0) onProgress(visited)
                         probe < CeFirstSolver.probeThreshold && (maxNodes == null || visited < maxNodes)
                     }
                 }
