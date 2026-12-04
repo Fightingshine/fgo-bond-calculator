@@ -57,29 +57,78 @@ internal object CandidatePreparer {
         val releasedEntities = if (release.region == Region.JP) null else BondReleaseRules.releasedEntityIds(dataset, release.region)
         val servants = dataset.servants.values.asSequence().filter { it.collectionNo > 0 && it.isUserSvt }.filter { it.id !in option.excludedSvts }.filter { releasedEntities == null || it.id in releasedEntities }.filter { release != ReleaseReference.QUEST_CLOSED_AT || it.releasedAt <= 0 || it.releasedAt <= quest.closedAt }.filter { !option.favoriteSvtOnly || account?.ownedServants?.get(it.id)?.owned == true }.filter { option.maxBond <= 0 || account?.ownedServants?.get(it.id)?.friendshipRank?.let { bond -> bond < option.maxBond } != false }.filter { !option.bondNotFullOnly || account?.ownedServants?.get(it.id)?.isReachBondLimit != true }.toList()
         val ces = mutableListOf<CandidateCe>()
-        val traitRestricted = sortedSetOf<Int>(); val limited = sortedSetOf<Int>(); val repeatable = sortedSetOf<Int>()
+        val skippedFamilyIds = HashSet<Int>()
+        for (family in listOf(BondCeIdentity.portraits, BondCeIdentity.fsn)) {
+            val eligible = mutableListOf<Int>()
+            val ownedIds = mutableListOf<Int>()
+            for (id in family) {
+                val ce = dataset.craftEssences[id] ?: continue
+                if (releasedEntities != null && id !in releasedEntities) continue
+                eligible += id
+                if (account?.ownedCes?.get(BondReleaseRules.collectionNo(ce.id, ce.collectionNo, account.region))?.owned == true) {
+                    ownedIds += id
+                }
+            }
+            eligible.sort()
+            ownedIds.sort()
+            val representative = (ownedIds.ifEmpty { eligible }).firstOrNull()
+            for (id in family) if (id != representative) skippedFamilyIds += id
+        }
+        val traitRestricted = sortedSetOf<Int>()
+        val limited = sortedSetOf<Int>()
+        val repeatable = sortedSetOf<Int>()
+        val ownedFivePercent = mutableListOf<CandidateCe>()
         for (ce in dataset.craftEssences.values.sortedBy { it.id }) {
             currentCoroutineContext().ensureActive()
             if (ce.collectionNo <= 0 || BondCeIdentityMatcher.excluded(ce.id, option.excludedCes)) continue
+            if (ce.id in skippedFamilyIds) continue
+            if (releasedEntities != null && ce.id !in releasedEntities) continue
             val owned = account?.ownedCes?.get(BondReleaseRules.collectionNo(ce.id, ce.collectionNo, account.region))?.owned == true
-            for (lb in listOf(false, true)) {
-                val own = BondEffectExtractor.extractAll(ce, lb, quest, false)
-                val support = BondEffectExtractor.extractAll(ce, lb, quest, true)
-                val eligibleOwn = if (!option.favoriteSvtEquipOnly || owned) own else emptyList()
-                val eligibleSupport = support.filter(::isFreeEffect)
-                val freeOwn = eligibleOwn.isNotEmpty() && eligibleOwn.all(::isFreeEffect) && meetsMinimum(eligibleOwn, quest.bond)
-                val freeSupport = eligibleSupport.isNotEmpty() && meetsMinimum(eligibleSupport, quest.bond)
-                if (!freeOwn && !freeSupport) continue
-                val candidate = CandidateCe(ce, lb, if (freeOwn) eligibleOwn else emptyList(), if (freeSupport) eligibleSupport else emptyList(), owned)
+            val canOwn = !option.favoriteSvtEquipOnly || owned
+            val mlbRawOwn = if (canOwn) BondEffectExtractor.extractAll(ce, true, quest, false) else emptyList()
+            val mlbOwn = if (mlbRawOwn.isNotEmpty() && mlbRawOwn.all(::isFreeEffect) && meetsMinimum(mlbRawOwn, quest.bond)) {
+                mlbRawOwn
+            } else emptyList()
+            val mlbRawSupport = BondEffectExtractor.extractAll(ce, true, quest, true).filter(::isFreeEffect)
+            val mlbSupport = if (meetsMinimum(mlbRawSupport, quest.bond)) mlbRawSupport else emptyList()
+
+            val normalRawOwn = if (canOwn) BondEffectExtractor.extractAll(ce, false, quest, false) else emptyList()
+            val normalOwnCandidate = if (normalRawOwn.isNotEmpty() && normalRawOwn.all(::isFreeEffect) && meetsMinimum(normalRawOwn, quest.bond)) {
+                normalRawOwn
+            } else emptyList()
+            val normalRawSupport = BondEffectExtractor.extractAll(ce, false, quest, true).filter(::isFreeEffect)
+            val normalSupportCandidate = if (meetsMinimum(normalRawSupport, quest.bond)) normalRawSupport else emptyList()
+
+            val normalOwn = if (ceEffectsDominate(mlbOwn, normalOwnCandidate, dataset.maxFriendShipUpRatio)) {
+                emptyList()
+            } else normalOwnCandidate
+            val normalSupport = if (ceEffectsDominate(mlbSupport, normalSupportCandidate, dataset.maxFriendShipUpRatio)) {
+                emptyList()
+            } else normalSupportCandidate
+
+            val variants = listOfNotNull(
+                if (normalOwn.isNotEmpty() || normalSupport.isNotEmpty()) CandidateCe(ce, false, normalOwn, normalSupport, owned) else null,
+                if (mlbOwn.isNotEmpty() || mlbSupport.isNotEmpty()) CandidateCe(ce, true, mlbOwn, mlbSupport, owned) else null
+            )
+            for (candidate in variants) {
                 ces += candidate
                 if (candidate.ownEffects.isNotEmpty()) when {
+                    isFlatFive(candidate.ownEffects) -> ownedFivePercent += candidate
                     candidate.ownEffects.any { it.targetOrAll.isNotEmpty() || it.targetPartial.isNotEmpty() } -> traitRestricted += ce.id
                     BondCeIdentityMatcher.isUnique(ce) -> limited += ce.id
-                    isFlatFive(candidate.ownEffects) -> repeatable += ce.id
                     else -> repeatable += ce.id
                 }
             }
         }
+        if (ownedFivePercent.isNotEmpty()) {
+            val reusableFive = ownedFivePercent.filterNot { BondCeIdentityMatcher.isUnique(it.ce) }
+            val pool = reusableFive.ifEmpty { ownedFivePercent }
+            val minCost = pool.minOf { it.ce.cost }
+            val ids = pool.filter { it.ce.cost == minCost }.map { it.ce.id }.distinct().sorted()
+            if (reusableFive.isNotEmpty()) repeatable += ids.first() else limited += ids
+        }
+        limited.removeAll(traitRestricted)
+        repeatable.removeAll(traitRestricted)
         val summary = CandidateCesSummary(traitRestricted.toList(), limited.toList(), repeatable.toList())
         val ownedPool = mergeFreeVariants(ces.filter { it.ownEffects.isNotEmpty() }, support = false)
         val supportPool = mergeFreeVariants(ces.filter { it.supportEffects.isNotEmpty() }, support = true)
@@ -305,6 +354,33 @@ internal object CandidatePreparer {
     private fun effectSignature(effect: BondEffectData): String = listOf(effect.scope, effect.rate, effect.value,
         effect.wearerActIndiv, effect.wearerRequiredIndiv, effect.targetOrAll, effect.targetPartial,
         effect.questTraits, effect.eventId).joinToString("|")
+
+    internal fun ceEffectsDominate(
+        stronger: List<BondEffectData>,
+        weaker: List<BondEffectData>,
+        rateCap: Int
+    ): Boolean {
+        if (weaker.isEmpty()) return true
+        if (stronger.size != weaker.size) return false
+        for (i in weaker.indices) {
+            val s = stronger[i]
+            val w = weaker[i]
+            if (s.scope != w.scope ||
+                s.wearerActIndiv != w.wearerActIndiv ||
+                s.wearerRequiredIndiv != w.wearerRequiredIndiv ||
+                s.targetOrAll != w.targetOrAll ||
+                s.targetPartial != w.targetPartial ||
+                s.rate < w.rate ||
+                s.value < w.value
+            ) return false
+            // If both variants already saturate the global rate cap individually with equal flat
+            // value, keep the lower-rate variant so capped tie-breaking stays exact.
+            if (s.rate != w.rate && s.rate >= rateCap && w.rate >= rateCap && s.value == w.value) {
+                return false
+            }
+        }
+        return true
+    }
 
     fun meetsMinimum(effects: List<BondEffectData>, bond: Int): Boolean {
         if (effects.isEmpty()) return false

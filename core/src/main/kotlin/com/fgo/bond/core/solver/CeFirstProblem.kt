@@ -71,7 +71,9 @@ internal data class CeFirstProblem(
     val fixedGrandCount: Int,
     val maxGrand: Int,
     val grandLayouts: List<Set<Int>>,
-    val estimatedMultisets: Long
+    val estimatedMultisets: Long,
+    val ownEstimatedMultisets: Long = estimatedMultisets,
+    val supportCombinations: Long = 1L
 ) {
     val supportPositions: List<Int> = positions.indices.filter { positions[it].support }
     val freeCe1Slots: List<Int> = positions.indices.filter { positions[it].freeCe1 }

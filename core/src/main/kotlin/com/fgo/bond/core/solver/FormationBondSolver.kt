@@ -59,6 +59,7 @@ internal class FormationBondSolverImpl(private val dataset: CompactBondDataset) 
             val path = selectPath(forcePath, prepared, ceProblem)
             val publication = SearchPublication(
                 prepared = prepared,
+                ceProblem = ceProblem,
                 path = path,
                 startedNanos = started,
                 maxCandidates = optionSnapshot.maxCandidateTeams.coerceIn(1, 200),
@@ -101,7 +102,7 @@ internal class FormationBondSolverImpl(private val dataset: CompactBondDataset) 
             }
             val elapsed = (System.nanoTime() - started) / 1_000_000L
             val result = toResult(output.best, output.ties, output.candidates, output.visited, output.proven,
-                output.allTies, prepared, path, elapsed)
+                output.allTies, prepared, ceProblem, path, elapsed)
             if (output.proven) {
                 // Proof and terminal snapshots are critical events and bypass progress throttling.
                 send(BondSolverUpdate(SolverPhase.PROVEN_COLLECTING_CANDIDATES, result))
@@ -124,13 +125,14 @@ internal class FormationBondSolverImpl(private val dataset: CompactBondDataset) 
         SolverPathMode.FORCE_GENERAL -> SearchOrder.GENERAL
         SolverPathMode.AUTO -> when {
             ceProblem == null -> SearchOrder.GENERAL
-            ceProblem.estimatedMultisets <= CeFirstSolver.materializeThreshold -> SearchOrder.CE_FIRST
+            ceProblem.estimatedMultisets <= CeFirstSolver.materializeLimit(ceProblem) -> SearchOrder.CE_FIRST
             else -> SearchOrder.CE_STREAM
         }
     }
 
     private inner class SearchPublication(
         private val prepared: PreparedCandidates,
+        private val ceProblem: CeFirstProblem?,
         private val path: SearchOrder,
         private val startedNanos: Long,
         private val maxCandidates: Int,
@@ -194,6 +196,7 @@ internal class FormationBondSolverImpl(private val dataset: CompactBondDataset) 
                         proven = false,
                         allTies = false,
                         prepared = prepared,
+                        ceProblem = ceProblem,
                         path = path,
                         elapsed = (now - startedNanos) / 1_000_000L
                     )
@@ -215,12 +218,15 @@ internal class FormationBondSolverImpl(private val dataset: CompactBondDataset) 
         SolverConcreteScorer.ascensionRequirement(dataset, quest, option, formation, team, position)
 
     private fun toResult(best: SolvedTeam?, ties: List<SolvedTeam>, candidates: List<SolvedTeam>, visited: Int,
-                         proven: Boolean, allTies: Boolean, prepared: PreparedCandidates, path: SearchOrder,
-                         elapsed: Long): BondSolverResult {
-        val allSlots = prepared.positions.size.coerceAtLeast(1)
+                         proven: Boolean, allTies: Boolean, prepared: PreparedCandidates, ceProblem: CeFirstProblem?,
+                         path: SearchOrder, elapsed: Long): BondSolverResult {
         val tiesByScore = ties.groupingBy { it.totalBond }.eachCount().toSortedMap(compareByDescending { it })
+        val possibleCombinations = if (path == SearchOrder.GENERAL) null else {
+            (ceProblem?.estimatedMultisets ?: prepared.possibleCombinations)
+                ?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
+        }
         return BondSolverResult(best, ties, candidates, tiesByScore.values.toList(), proven, allTies, visited,
-            if (path == SearchOrder.GENERAL) null else prepared.possibleCombinations?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt(), path != SearchOrder.GENERAL,
+            possibleCombinations, path != SearchOrder.GENERAL,
             elapsed, prepared.maxCost, prepared.fixedCost,
             prepared.positions.sumOf { position -> position.servants.mapNotNull { it.first }.distinct().size },
             prepared.candidateCes.limited.size + prepared.candidateCes.repeatable.size + prepared.candidateCes.traitRestricted.size,

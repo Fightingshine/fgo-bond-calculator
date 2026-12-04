@@ -138,14 +138,20 @@ internal object CeFirstProblemBuilder {
         }
         val fixedCost = prepared.fixedCost - ascensionRepricedCost
         val cost = maxOf(0, prepared.maxCost)
-        val estimate = layouts.sumOf { layout -> CeFirstCombinationCounter.count(ceClasses, positions, layout, cost - fixedCost) }
+        val supportCombinations = positions.filter { it.support }.fold(1L) { acc, pos ->
+            CombinationCounter.product(acc, pos.supportChoices.size.toLong().coerceAtLeast(1L))
+                ?: (CeFirstSolver.materializeThreshold.toLong() + 1L)
+        }
+        val ownEstimate = layouts.sumOf { layout -> CeFirstCombinationCounter.count(ceClasses, positions, layout, cost - fixedCost) }
+        val estimate = CombinationCounter.product(ownEstimate, supportCombinations)
+            ?: (CeFirstSolver.materializeThreshold.toLong() + 1L)
         return CeFirstProblem(
             positions, ceClasses, fixedIdentities, profiles, fixedRates, fixedValues, quest.bond, dataset.maxFriendShipUpRatio,
             IntArray(positions.size) { index ->
                 if (!option.frontlineBonus) 0 else (if (positions[index].position < 3 && !positions[index].support) 200 else 0) +
                     prepared.positions.count { it.input.isSupport && it.position < 3 } * 40
             }, option.teapotTimes, cost, fixedCost,
-            prepared.fixedGrandCount, prepared.maxGrand, layouts, estimate
+            prepared.fixedGrandCount, prepared.maxGrand, layouts, estimate, ownEstimate, supportCombinations
         )
     }
 
@@ -206,12 +212,37 @@ internal object CeFirstProblemBuilder {
         input: FormationSlotInput
     ): List<CeFirstSupportChoice> {
         val grand = quest.isUseGrandBoard && input.grandSvt
-        val first = if (input.equip1 != null) listOf(input.equip1 to true) else
-            listOf(null to false) + prepared.supportCePool.map { SolvedCe(it.ce.id, it.limitBreak) to false }
-        val third = if (!grand) listOf(null to false) else if (input.equip3 != null) listOf(input.equip3 to true) else
-            listOf(null to false) + prepared.supportCePool.map { SolvedCe(it.ce.id, it.limitBreak) to false }
-        val result = mutableListOf<CeFirstSupportChoice>()
-        for ((firstCe, firstFixed) in first) for ((thirdCe, thirdFixed) in third) {
+        val activePool = prepared.supportCePool
+            .sortedWith(compareBy<CandidateCe>({ it.ce.id }, { !it.limitBreak }))
+            .filter { candidate ->
+                if (profiles.isEmpty()) return@filter true
+                candidate.supportEffects.any { effect ->
+                    effect.scope == BondEffectScope.TEAM &&
+                        (effect.rate != 0 || effect.value != 0) &&
+                        profiles.any { profile -> BondEffectExtractor.targetMatches(effect, profile.traits) }
+                }
+            }
+        val pairs = mutableListOf<Pair<Pair<SolvedCe?, Boolean>, Pair<SolvedCe?, Boolean>>>()
+        if (grand && input.equip1 == null && input.equip3 == null) {
+            val freeChoices = activePool.map { SolvedCe(it.ce.id, it.limitBreak) to false } + listOf(null to false)
+            for (i in freeChoices.indices) {
+                for (j in i until freeChoices.size) {
+                    pairs += freeChoices[i] to freeChoices[j]
+                }
+            }
+        } else {
+            val first = if (input.equip1 != null) listOf(input.equip1 to true) else
+                activePool.map { SolvedCe(it.ce.id, it.limitBreak) to false } + listOf(null to false)
+            val third = if (!grand) listOf(null to false) else if (input.equip3 != null) listOf(input.equip3 to true) else
+                activePool.map { SolvedCe(it.ce.id, it.limitBreak) to false } + listOf(null to false)
+            for (f in first) for (t in third) {
+                pairs += f to t
+            }
+        }
+        val raw = mutableListOf<CeFirstSupportChoice>()
+        for ((firstPair, thirdPair) in pairs) {
+            val (firstCe, firstFixed) = firstPair
+            val (thirdCe, thirdFixed) = thirdPair
             val identities = listOfNotNull(firstCe?.id, thirdCe?.id).filter { id ->
                 dataset.craftEssences[id]?.let(BondCeIdentityMatcher::isUnique) == true
             }.map(BondCeIdentityMatcher::identityOf)
@@ -236,18 +267,59 @@ internal object CeFirstProblemBuilder {
                 }
             }
             if (!compatible) continue
-            result += CeFirstSupportChoice(firstCe, thirdCe,
+            raw += CeFirstSupportChoice(
+                firstCe, thirdCe,
                 firstCe?.let { mapOf(it.id to it.limitBreak) }.orEmpty(),
-                thirdCe?.let { mapOf(it.id to it.limitBreak) }.orEmpty(), rates, values)
+                thirdCe?.let { mapOf(it.id to it.limitBreak) }.orEmpty(),
+                rates, values
+            )
         }
-        return result.distinctBy { it.equip1 to it.equip3 }.sortedWith(
-            compareByDescending<CeFirstSupportChoice> { it.rates.maxOrNull() ?: 0 }
+        // Deterministic canonical order before deduplicating identical effect vectors.
+        val canonical = raw
+            .sortedWith(
+                compareBy<CeFirstSupportChoice> { it.equip1 == null }
+                    .thenBy { it.equip3 == null }
+                    .thenBy { it.equip1?.id ?: Int.MAX_VALUE }
+                    .thenBy { it.equip1?.limitBreak == false }
+                    .thenBy { it.equip3?.id ?: Int.MAX_VALUE }
+                    .thenBy { it.equip3?.limitBreak == false }
+            )
+            .distinctBy { it.rates.toList() to it.values.toList() }
+
+        // Prune strictly Pareto-dominated support choices (0 COST, never optimal over a dominating pair).
+        val competitive = if (canonical.size <= 1) canonical else {
+            val rateCap = dataset.maxFriendShipUpRatio
+            canonical.filterIndexed { i, candidate ->
+                canonical.indices.none { j ->
+                    i != j && supportChoiceDominates(canonical[j], candidate, rateCap)
+                }
+            }
+        }
+        return competitive.sortedWith(
+            compareByDescending<CeFirstSupportChoice> { it.rates.sum() }
+                .thenByDescending { it.values.sum() }
+                .thenByDescending { it.rates.maxOrNull() ?: 0 }
                 .thenByDescending { it.values.maxOrNull() ?: 0 }
                 .thenBy { it.equip1 == null }
                 .thenBy { it.equip3 == null }
                 .thenBy { it.equip1?.id ?: Int.MAX_VALUE }
                 .thenBy { it.equip3?.id ?: Int.MAX_VALUE }
         )
+    }
+
+    private fun supportChoiceDominates(
+        stronger: CeFirstSupportChoice,
+        weaker: CeFirstSupportChoice,
+        rateCap: Int
+    ): Boolean {
+        var strict = false
+        for (r in stronger.rates.indices) {
+            if (stronger.rates[r] < weaker.rates[r] || stronger.values[r] < weaker.values[r]) return false
+            val rateBetter = stronger.rates[r] > weaker.rates[r] && weaker.rates[r] < rateCap
+            val valueBetter = stronger.values[r] > weaker.values[r]
+            if (rateBetter || valueBetter) strict = true
+        }
+        return strict
     }
 
     private fun grandLayouts(quest: QuestPhaseData, prepared: PreparedCandidates, positions: List<CeFirstPosition>): List<Set<Int>> {

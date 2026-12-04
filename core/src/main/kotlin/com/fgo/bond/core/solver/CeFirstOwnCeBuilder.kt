@@ -26,6 +26,7 @@ internal object CeFirstOwnCeBuilder {
             }
             val five = CandidatePreparer.isFlatFive(effects)
             if (five) { rates.fill(50); values.fill(0) }
+            if (profiles.isNotEmpty() && rates.all { it == 0 } && values.all { it == 0 }) continue
             val unique = BondCeIdentityMatcher.isUnique(variant.ce)
             val trait = variant.ce.hasTraitBondEffect || effects.any {
                 it.targetOrAll.isNotEmpty() || it.targetPartial.isNotEmpty()
@@ -52,7 +53,9 @@ internal object CeFirstOwnCeBuilder {
                 kind == "trait", members.first().ownEffects, rates, values)
         }
         return result.sortedWith(
-            compareByDescending<CeFirstCeClass> { it.rates.maxOrNull() ?: 0 }
+            compareByDescending<CeFirstCeClass> { it.rates.sum() }
+                .thenByDescending { it.values.sum() }
+                .thenByDescending { it.rates.maxOrNull() ?: 0 }
                 .thenByDescending { it.values.maxOrNull() ?: 0 }
                 .thenBy { it.cost }
                 .thenBy { it.rates.joinToString(",") }

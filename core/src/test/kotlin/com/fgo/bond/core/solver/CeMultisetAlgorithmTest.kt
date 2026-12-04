@@ -241,4 +241,92 @@ class CeMultisetAlgorithmTest {
         val distinctScores = result.candidates.map { it.totalBond }.distinct()
         assertTrue(distinctScores.size >= 2, "候选结果应包含最优与次优多个分数分段，实际仅 ${distinctScores}")
     }
+
+    @Test
+    fun `grand support prunes dominated pairs, filters unreleased CEs, and accounts for support combinations`() = runBlocking {
+        val servants = mapOf(
+            1 to ServantData(1, collectionNo = 1, classId = 5, cost = 16, baseTraits = listOf(104, 200)),
+            2 to ServantData(2, collectionNo = 2, classId = 5, cost = 4, baseTraits = listOf(104, 201)),
+            3 to ServantData(3, collectionNo = 3, classId = 5, cost = 4, baseTraits = listOf(104, 202))
+        )
+        val ces = mapOf(
+            // Caster +20% (MLB) / +5% (Normal) - dominates all weaker general CEs for Caster-only quest
+            101 to CraftEssenceData(
+                id = 101, collectionNo = 101, cost = 12, hasTraitBondEffect = true,
+                normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 50, targetOrAll = listOf(listOf(104)))),
+                mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 200, targetOrAll = listOf(listOf(104))))
+            ),
+            // Teatime +5% own / +15% support
+            9403520 to CraftEssenceData(
+                id = 9403520, collectionNo = 9403520, cost = 12,
+                normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 50, support = BondEffectValues(rate = 50))),
+                mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 50, support = BondEffectValues(rate = 150)))
+            ),
+            // Trait 200 +20%
+            102 to CraftEssenceData(
+                id = 102, collectionNo = 102, cost = 12, hasTraitBondEffect = true,
+                normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 50, targetOrAll = listOf(listOf(200)))),
+                mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 200, targetOrAll = listOf(listOf(200))))
+            ),
+            // Non-Caster +20% (zero effect on Caster-only pool!)
+            103 to CraftEssenceData(
+                id = 103, collectionNo = 103, cost = 12, hasTraitBondEffect = true,
+                normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 50, targetOrAll = listOf(listOf(100)))),
+                mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 200, targetOrAll = listOf(listOf(100))))
+            ),
+            // Unreleased in CN (+50% super CE that MUST NOT appear under ReleaseReference.CN)
+            999 to CraftEssenceData(
+                id = 999, collectionNo = 999, cost = 12, hasTraitBondEffect = true,
+                normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 500)),
+                mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 500))
+            )
+        )
+        val dataset = CompactBondDataset(
+            servants = servants,
+            craftEssences = ces,
+            entityRelease = mapOf(Region.CN to setOf(1, 2, 3, 101, 102, 103, 9403520)),
+            maxFriendShipUpRatio = 5000,
+            userLevel = mapOf(1 to 117)
+        )
+        val quest = QuestPhaseData(
+            id = 94151247,
+            bond = 4748,
+            isUseGrandBoard = true,
+            restrictions = listOf(QuestRestrictionData("individuality", RestrictionRangeType.EQUAL, listOf(104)))
+        )
+        val formation = FormationSetup(listOf(
+            FormationSlotInput(servantId = 1, limitCount = 4, grandSvt = true),
+            FormationSlotInput(isSupport = true, grandSvt = true),
+            FormationSlotInput()
+        ))
+        val option = BondSolverOption(
+            maxCost = 117,
+            maxServants = 3,
+            favoriteSvtOnly = false,
+            favoriteSvtEquipOnly = false,
+            maxBond = 0,
+            releaseReference = ReleaseReference.CN,
+            frontlineBonus = false
+        )
+
+        val prepared = CandidatePreparer.prepare(dataset, quest, formation, option, null)
+        val problem = requireNotNull(CeFirstProblemBuilder.build(dataset, quest, option, prepared))
+        assertTrue(problem.ownCes.none { 999 in it.variants }, "国服未实装礼装 999 不得进入自有候选")
+        assertTrue(problem.ownCes.none { 103 in it.variants }, "对当前职阶全 0 加成的礼装 103 应被剔除")
+        val supportChoices = problem.positions[1].supportChoices
+        // Only (101, 9403520) and (101, 102) are Pareto-undominated!
+        assertEquals(2, supportChoices.size, "冠位助战应剪枝对称与受支配礼装对，仅剩 2 个帕累托最优对，实际=${supportChoices.map { it.equip1?.id to it.equip3?.id }}")
+        assertEquals(problem.ownEstimatedMultisets * 2L, problem.estimatedMultisets, "理论组合数应计入助战组合倍数")
+
+        val final = FormationBondSolver(dataset)
+            .solveProgressively(quest, formation, option, null, forcePath = SolverPathMode.AUTO)
+            .last()
+        val result = requireNotNull(final.result) { final.errorMessage.orEmpty() }
+        assertTrue(result.provenOptimal)
+        assertTrue(result.visitedNodes > 0)
+        assertEquals(problem.estimatedMultisets.toInt(), result.possibleCombinations)
+        val supportSlot = result.best!!.slots[1]
+        assertTrue(supportSlot.equip1?.id != 999 && supportSlot.equip3?.id != 999, "国服未实装礼装 999 不得出现在助战")
+        assertEquals(setOf(101, 9403520), setOfNotNull(supportSlot.equip1?.id, supportSlot.equip3?.id))
+    }
 }

@@ -1,6 +1,89 @@
 package com.fgo.bond.core.solver
 
 internal object CeFirstUpperBound {
+    internal class UpperGroup(
+        val first: Int,
+        val count: Int,
+        val profiles: IntArray,
+        val selfRates: IntArray,
+        val selfValues: IntArray
+    )
+
+    internal class UpperBoundPlan(val groups: Array<UpperGroup>)
+
+    fun buildPlan(problem: CeFirstProblem, layout: Set<Int>): UpperBoundPlan {
+        val grouped = LinkedHashMap<Pair<Int, List<CeFirstServant>>, Int>()
+        val positions = problem.positions
+        for (positionIndex in positions.indices) {
+            val position = positions[positionIndex]
+            if (position.support) continue
+            val candidates = if (positionIndex in layout) {
+                problem.upperBoundGrandServants[positionIndex]
+            } else {
+                problem.upperBoundServants[positionIndex]
+            }
+            if (candidates.isEmpty()) continue
+            val first = kotlin.math.floor(problem.baseBond * (1.0 + problem.frontlineRates[position.position] / 1000.0)).toInt()
+            val key = first to candidates
+            grouped[key] = (grouped[key] ?: 0) + 1
+        }
+        val groups = Array(grouped.size) { index ->
+            val entry = grouped.entries.elementAt(index)
+            val (first, candidates) = entry.key
+            val size = candidates.size
+            val profiles = IntArray(size)
+            val selfRates = IntArray(size)
+            val selfValues = IntArray(size)
+            for (i in 0 until size) {
+                val c = candidates[i]
+                profiles[i] = c.profile
+                selfRates[i] = c.selfRate
+                selfValues[i] = c.selfValue
+            }
+            UpperGroup(first, entry.value, profiles, selfRates, selfValues)
+        }
+        return UpperBoundPlan(groups)
+    }
+
+    fun calculateComplete(
+        problem: CeFirstProblem,
+        plan: UpperBoundPlan,
+        ownRates: IntArray,
+        ownValues: IntArray,
+        supportChoiceIndexes: IntArray,
+        scratchRates: IntArray,
+        scratchValues: IntArray
+    ): Int {
+        System.arraycopy(ownRates, 0, scratchRates, 0, ownRates.size)
+        System.arraycopy(ownValues, 0, scratchValues, 0, ownValues.size)
+        val supports = problem.supportPositions
+        for (i in supports.indices) {
+            val choice = problem.positions[supports[i]].supportChoices[supportChoiceIndexes[i]]
+            add(scratchRates, choice.rates)
+            add(scratchValues, choice.values)
+        }
+        val rateCap = problem.rateCap
+        var total = 0
+        val groups = plan.groups
+        for (g in groups.indices) {
+            val group = groups[g]
+            val first = group.first
+            val profs = group.profiles
+            val sRates = group.selfRates
+            val sVals = group.selfValues
+            var posBest = 0
+            for (i in profs.indices) {
+                val prof = profs[i]
+                var rate = sRates[i] + scratchRates[prof]
+                if (rate > rateCap) rate = rateCap
+                val s = kotlin.math.floor(first * (1.0 + rate / 1000.0)).toInt() + sVals[i] + scratchValues[prof]
+                if (s > posBest) posBest = s
+            }
+            total += posBest * group.count
+        }
+        return total
+    }
+
     fun calculate(
         problem: CeFirstProblem,
         layout: Set<Int>,
