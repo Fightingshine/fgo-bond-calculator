@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer Chaldea diamond crest -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.8"
+        android:strokeLineJoin="round"
+        android:pathData="M54,23 L78,54 L54,85 L30,54 Z" />
+    <!-- Four cardinal star tips -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,19 L56.5,24.5 L54,27 L51.5,24.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,89 L56.5,83.5 L54,81 L51.5,83.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M25,54 L30.5,51.5 L33,54 L30.5,56.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M83,54 L77.5,51.5 L75,54 L77.5,56.5 Z" />
+    <!-- Center FGO bond heart-flame silhouette -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,40 C56.2,44.2 58,46.2 58.6,48.5 C61.4,47.3 65.5,48.4 66.2,52.8 C66.9,57.4 61.8,63.2 54,70 C46.2,63.2 41.1,57.4 41.8,52.8 C42.5,48.4 46.6,47.3 49.4,48.5 C50,46.2 51.8,44.2 54,40 Z" />
+</vector>
