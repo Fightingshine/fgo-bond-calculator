@@ -27,17 +27,78 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fgo.bond.app.ui.components.CraftEssenceFaceIcon
+import com.fgo.bond.core.model.BondEffectData
 import com.fgo.bond.core.model.BondEffectScope
 import com.fgo.bond.core.model.CompactBondDataset
 import com.fgo.bond.core.model.CraftEssenceData
 import com.fgo.bond.core.model.HostConfig
 import com.fgo.bond.core.model.OwnedCeState
 import com.fgo.bond.core.model.UserAccountProfile
+import com.fgo.bond.core.rules.BondCeIdentity
 import com.fgo.bond.core.rules.BondReleaseRules
 import kotlin.math.abs
 
-internal fun isBondCraftEssence(ce: CraftEssenceData): Boolean =
-    ce.normalBondEffects.isNotEmpty() || ce.mlbBondEffects.isNotEmpty() || ce.hasTraitBondEffect
+internal data class MergedCeSeriesMeta(
+    val key: String,
+    val memberIds: Set<Int>,
+    val title: String,
+    val shortBadge: String,
+    val brief: String,
+    val cost: Int
+)
+
+internal fun mergedCeSeriesFor(ceId: Int): MergedCeSeriesMeta? = when (ceId) {
+    in BondCeIdentity.portraits -> MergedCeSeriesMeta(
+        key = "series_portraits",
+        memberIds = BondCeIdentity.portraits,
+        title = "英灵肖像",
+        shortBadge = "+50",
+        brief = "全体+50",
+        cost = 5
+    )
+    in BondCeIdentity.fsn -> MergedCeSeriesMeta(
+        key = "series_fsn",
+        memberIds = BondCeIdentity.fsn,
+        title = "英灵逢魔",
+        shortBadge = "+10%",
+        brief = "FSN特性+10%",
+        cost = 9
+    )
+    in BondCeIdentity.culmination -> MergedCeSeriesMeta(
+        key = "series_culmination",
+        memberIds = BondCeIdentity.culmination,
+        title = "英灵极点",
+        shortBadge = "+2%",
+        brief = "全体+2%",
+        cost = 9
+    )
+    else -> null
+}
+
+internal fun activeBondEffects(
+    ce: CraftEssenceData,
+    limitBreak: Boolean = true,
+    activeEventId: Int = 0
+): List<BondEffectData> {
+    val raw = if (limitBreak) {
+        ce.mlbBondEffects.ifEmpty { ce.normalBondEffects }
+    } else {
+        ce.normalBondEffects.ifEmpty { ce.mlbBondEffects }
+    }
+    return raw.filter { eff ->
+        val ownActive = (eff.eventId == 0 || (activeEventId > 0 && eff.eventId == activeEventId)) &&
+            (eff.rate > 0 || eff.value > 0)
+        val sup = eff.support
+        val supActive = sup != null &&
+            (sup.eventId == 0 || (activeEventId > 0 && sup.eventId == activeEventId)) &&
+            (sup.rate > 0 || sup.value > 0)
+        ownActive || supActive
+    }
+}
+
+internal fun isBondCraftEssence(ce: CraftEssenceData, activeEventId: Int = 0): Boolean =
+    activeBondEffects(ce, limitBreak = true, activeEventId = activeEventId).isNotEmpty() ||
+        activeBondEffects(ce, limitBreak = false, activeEventId = activeEventId).isNotEmpty()
 
 internal fun findOwnedCe(account: UserAccountProfile?, ce: CraftEssenceData): OwnedCeState? {
     if (account == null) return null
@@ -50,12 +111,12 @@ internal fun findOwnedCe(account: UserAccountProfile?, ce: CraftEssenceData): Ow
 private fun formatRatePerMille(rate: Int): String =
     if (rate % 10 == 0) "${rate / 10}%" else "${rate / 10}.${abs(rate % 10)}%"
 
-internal fun formatCeBondBrief(ce: CraftEssenceData, limitBreak: Boolean = true): String {
-    val effects = if (limitBreak) {
-        ce.mlbBondEffects.ifEmpty { ce.normalBondEffects }
-    } else {
-        ce.normalBondEffects.ifEmpty { ce.mlbBondEffects }
-    }
+internal fun formatCeBondBrief(
+    ce: CraftEssenceData,
+    limitBreak: Boolean = true,
+    activeEventId: Int = 0
+): String {
+    val effects = activeBondEffects(ce, limitBreak = limitBreak, activeEventId = activeEventId)
     if (effects.isEmpty()) {
         return "★${ce.rarity} C${ce.cost}"
     }
@@ -66,13 +127,17 @@ internal fun formatCeBondBrief(ce: CraftEssenceData, limitBreak: Boolean = true)
             else -> "自身"
         }
         val mainBonus = buildString {
-            if (eff.rate > 0) append("+${formatRatePerMille(eff.rate)}")
-            if (eff.value > 0) {
-                if (isNotEmpty()) append("/")
-                append("+${eff.value}")
+            if (eff.eventId == 0 || (activeEventId > 0 && eff.eventId == activeEventId)) {
+                if (eff.rate > 0) append("+${formatRatePerMille(eff.rate)}")
+                if (eff.value > 0) {
+                    if (isNotEmpty()) append("/")
+                    append("+${eff.value}")
+                }
             }
         }
-        val supportBonus = eff.support?.let { sup ->
+        val supportBonus = eff.support?.takeIf { sup ->
+            sup.eventId == 0 || (activeEventId > 0 && sup.eventId == activeEventId)
+        }?.let { sup ->
             val supStr = buildString {
                 if (sup.rate > 0) append("+${formatRatePerMille(sup.rate)}")
                 if (sup.value > 0) {
@@ -90,14 +155,41 @@ internal fun formatCeBondBrief(ce: CraftEssenceData, limitBreak: Boolean = true)
     return if (parts.isEmpty()) "★${ce.rarity} C${ce.cost}" else parts.joinToString(" ")
 }
 
-private fun ceBondSortScore(ce: CraftEssenceData): Int {
-    val effects = ce.mlbBondEffects.ifEmpty { ce.normalBondEffects }
+private fun ceBondSortScore(ce: CraftEssenceData, activeEventId: Int = 0): Int {
+    val effects = activeBondEffects(ce, limitBreak = true, activeEventId = activeEventId)
+        .ifEmpty { activeBondEffects(ce, limitBreak = false, activeEventId = activeEventId) }
     if (effects.isEmpty()) return 0
     return effects.maxOf { eff ->
         val baseRate = eff.rate.coerceAtLeast(eff.support?.rate ?: 0)
         val baseVal = eff.value.coerceAtLeast(eff.support?.value ?: 0)
         baseRate * 10 + baseVal
     }
+}
+
+private data class CePickerItem(
+    val key: String,
+    val representative: CraftEssenceData,
+    val memberIds: Set<Int>,
+    val title: String,
+    val briefOverride: String?,
+    val footerOverride: String?,
+    val groupCount: Int,
+    val ownedState: OwnedCeState?,
+    val sortScore: Int
+)
+
+private fun countDistinctSelectedEntries(selectedIds: Set<Int>): Int {
+    val seenSeries = HashSet<String>()
+    var count = 0
+    for (id in selectedIds) {
+        val series = mergedCeSeriesFor(id)
+        if (series != null) {
+            if (seenSeries.add(series.key)) count++
+        } else {
+            count++
+        }
+    }
+    return count
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,6 +202,7 @@ fun CraftEssencePickerSheet(
     multiSelect: Boolean,
     initialSelectedIds: Set<Int>,
     defaultBondFilterOnly: Boolean = true,
+    activeEventId: Int = 0,
     onSingleSelect: (Int) -> Unit = {},
     onMultiConfirm: (Set<Int>) -> Unit = {},
     onDismiss: () -> Unit
@@ -121,45 +214,135 @@ fun CraftEssencePickerSheet(
     var selectedRarities by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var selectedIds by remember(initialSelectedIds) { mutableStateOf(initialSelectedIds) }
 
-    val filteredCes = remember(dataset, account, searchQuery, bondFilterOnly, ownedOnly, selectedRarities) {
+    val pickerItems = remember(dataset, account, searchQuery, bondFilterOnly, ownedOnly, selectedRarities, activeEventId) {
         val ces = dataset?.craftEssences?.values ?: return@remember emptyList()
         val query = searchQuery.trim()
-        ces.asSequence()
-            .filter { ce ->
-                !bondFilterOnly || isBondCraftEssence(ce)
-            }
-            .filter { ce ->
-                if (ownedOnly && account != null) {
-                    findOwnedCe(account, ce)?.owned == true
-                } else {
-                    true
+
+        if (!bondFilterOnly) {
+            return@remember ces.asSequence()
+                .filter { ce ->
+                    if (ownedOnly && account != null) {
+                        findOwnedCe(account, ce)?.owned == true
+                    } else {
+                        true
+                    }
                 }
+                .filter { ce -> selectedRarities.isEmpty() || ce.rarity in selectedRarities }
+                .filter { ce ->
+                    query.isEmpty() ||
+                        ce.nameCn.contains(query, ignoreCase = true) ||
+                        ce.name.contains(query, ignoreCase = true) ||
+                        ce.id.toString().contains(query) ||
+                        ce.collectionNo.toString().contains(query)
+                }
+                .sortedWith(
+                    compareByDescending<CraftEssenceData> { it.collectionNo > 0 }
+                        .thenByDescending { it.collectionNo }
+                        .thenBy { it.id }
+                )
+                .map { ce ->
+                    CePickerItem(
+                        key = "ce_${ce.id}",
+                        representative = ce,
+                        memberIds = setOf(ce.id),
+                        title = ce.nameCn.ifBlank { ce.name },
+                        briefOverride = null,
+                        footerOverride = null,
+                        groupCount = 1,
+                        ownedState = findOwnedCe(account, ce)?.takeIf { it.owned },
+                        sortScore = ceBondSortScore(ce, activeEventId)
+                    )
+                }
+                .toList()
+        }
+
+        val activeBondCes = ces.filter { isBondCraftEssence(it, activeEventId) }
+        val seriesBuckets = LinkedHashMap<String, Pair<MergedCeSeriesMeta, MutableList<CraftEssenceData>>>()
+        val standaloneCes = mutableListOf<CraftEssenceData>()
+
+        for (ce in activeBondCes) {
+            val series = mergedCeSeriesFor(ce.id)
+            if (series != null) {
+                seriesBuckets.getOrPut(series.key) { series to mutableListOf() }.second.add(ce)
+            } else {
+                standaloneCes.add(ce)
             }
-            .filter { ce ->
-                selectedRarities.isEmpty() || ce.rarity in selectedRarities
-            }
-            .filter { ce ->
-                if (query.isEmpty()) {
-                    true
-                } else {
+        }
+
+        val items = mutableListOf<CePickerItem>()
+
+        for ((_, bucket) in seriesBuckets) {
+            val (series, rawMembers) = bucket
+            val members = rawMembers.filter { selectedRarities.isEmpty() || it.rarity in selectedRarities }
+            if (members.isEmpty()) continue
+            val sortedMembers = members.sortedBy { it.id }
+            val ownedPair = sortedMembers
+                .mapNotNull { member -> findOwnedCe(account, member)?.takeIf { it.owned }?.let { member to it } }
+                .firstOrNull()
+            if (ownedOnly && account != null && ownedPair == null) continue
+
+            val matchesQuery = query.isEmpty() ||
+                series.title.contains(query, ignoreCase = true) ||
+                series.brief.contains(query, ignoreCase = true) ||
+                series.shortBadge.contains(query, ignoreCase = true) ||
+                sortedMembers.any { ce ->
                     ce.nameCn.contains(query, ignoreCase = true) ||
                         ce.name.contains(query, ignoreCase = true) ||
                         ce.id.toString().contains(query) ||
                         ce.collectionNo.toString().contains(query)
                 }
-            }
-            .sortedWith(
-                if (bondFilterOnly) {
-                    compareByDescending<CraftEssenceData> { ceBondSortScore(it) }
-                        .thenByDescending { it.collectionNo }
-                        .thenBy { it.id }
-                } else {
-                    compareByDescending<CraftEssenceData> { it.collectionNo > 0 }
-                        .thenByDescending { it.collectionNo }
-                        .thenBy { it.id }
-                }
+            if (!matchesQuery) continue
+
+            val rep = ownedPair?.first ?: sortedMembers.first()
+            items.add(
+                CePickerItem(
+                    key = series.key,
+                    representative = rep,
+                    memberIds = series.memberIds,
+                    title = series.title,
+                    briefOverride = series.brief,
+                    footerOverride = "C${rep.cost} · 共${sortedMembers.size}张",
+                    groupCount = sortedMembers.size,
+                    ownedState = ownedPair?.second,
+                    sortScore = ceBondSortScore(rep, activeEventId)
+                )
             )
-            .toList()
+        }
+
+        for (ce in standaloneCes) {
+            if (selectedRarities.isNotEmpty() && ce.rarity !in selectedRarities) continue
+            val owned = findOwnedCe(account, ce)?.takeIf { it.owned }
+            if (ownedOnly && account != null && owned == null) continue
+            val matchesQuery = query.isEmpty() ||
+                ce.nameCn.contains(query, ignoreCase = true) ||
+                ce.name.contains(query, ignoreCase = true) ||
+                ce.id.toString().contains(query) ||
+                ce.collectionNo.toString().contains(query)
+            if (!matchesQuery) continue
+            items.add(
+                CePickerItem(
+                    key = "ce_${ce.id}",
+                    representative = ce,
+                    memberIds = setOf(ce.id),
+                    title = ce.nameCn.ifBlank { ce.name },
+                    briefOverride = null,
+                    footerOverride = null,
+                    groupCount = 1,
+                    ownedState = owned,
+                    sortScore = ceBondSortScore(ce, activeEventId)
+                )
+            )
+        }
+
+        items.sortedWith(
+            compareByDescending<CePickerItem> { it.sortScore }
+                .thenByDescending { it.representative.collectionNo }
+                .thenBy { it.representative.id }
+        )
+    }
+
+    val selectedDisplayCount = remember(selectedIds, bondFilterOnly) {
+        if (bondFilterOnly) countDistinctSelectedEntries(selectedIds) else selectedIds.size
     }
 
     ModalBottomSheet(
@@ -193,9 +376,9 @@ fun CraftEssencePickerSheet(
                     )
                     Text(
                         text = if (multiSelect) {
-                            "共 ${filteredCes.size} 张 · 已选 ${selectedIds.size}"
+                            "共 ${pickerItems.size} 项 · 已选 $selectedDisplayCount"
                         } else {
-                            "共 ${filteredCes.size} 张"
+                            "共 ${pickerItems.size} 项"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -213,7 +396,7 @@ fun CraftEssencePickerSheet(
                             onDismiss()
                         }
                     ) {
-                        Text("确定(${selectedIds.size})")
+                        Text("确定($selectedDisplayCount)")
                     }
                 }
             }
@@ -298,7 +481,7 @@ fun CraftEssencePickerSheet(
                         )
                     }
                 }
-                filteredCes.isEmpty() -> {
+                pickerItems.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -338,23 +521,22 @@ fun CraftEssencePickerSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(filteredCes, key = { it.id }) { ce ->
-                            val ownedState = findOwnedCe(account, ce)?.takeIf { it.owned }
-                            val isSelected = ce.id in selectedIds
+                        items(pickerItems, key = { it.key }) { item ->
+                            val isSelected = item.memberIds.any { it in selectedIds }
                             CraftEssenceGridTile(
-                                ce = ce,
-                                ownedState = ownedState,
+                                item = item,
+                                activeEventId = activeEventId,
                                 hostConfig = hostConfig,
                                 isSelected = isSelected,
                                 onClick = {
                                     if (multiSelect) {
                                         selectedIds = if (isSelected) {
-                                            selectedIds - ce.id
+                                            selectedIds - item.memberIds
                                         } else {
-                                            selectedIds + ce.id
+                                            selectedIds + item.memberIds
                                         }
                                     } else {
-                                        onSingleSelect(ce.id)
+                                        onSingleSelect(item.representative.id)
                                         onDismiss()
                                     }
                                 }
@@ -369,14 +551,21 @@ fun CraftEssencePickerSheet(
 
 @Composable
 private fun CraftEssenceGridTile(
-    ce: CraftEssenceData,
-    ownedState: OwnedCeState?,
+    item: CePickerItem,
+    activeEventId: Int,
     hostConfig: HostConfig,
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
+    val ce = item.representative
+    val ownedState = item.ownedState
     val displayMlb = ownedState == null || ownedState.limitCount >= 4
-    val brief = remember(ce.id, displayMlb) { formatCeBondBrief(ce, limitBreak = displayMlb) }
+    val brief = remember(ce.id, displayMlb, item.briefOverride, activeEventId) {
+        item.briefOverride ?: formatCeBondBrief(ce, limitBreak = displayMlb, activeEventId = activeEventId)
+    }
+    val hasActiveBond = remember(ce.id, item.briefOverride, activeEventId) {
+        item.briefOverride != null || isBondCraftEssence(ce, activeEventId)
+    }
 
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -443,10 +632,29 @@ private fun CraftEssenceGridTile(
                         )
                     }
                 }
+                if (item.groupCount > 1) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .background(
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
+                                shape = RoundedCornerShape(topEnd = 4.dp)
+                            )
+                            .padding(horizontal = 3.5.dp, vertical = 0.5.dp)
+                    ) {
+                        Text(
+                            text = "×${item.groupCount}",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontSize = 8.sp,
+                            lineHeight = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
 
             Text(
-                text = ce.nameCn.ifBlank { ce.name },
+                text = item.title,
                 fontSize = 11.sp,
                 lineHeight = 13.sp,
                 maxLines = 2,
@@ -462,7 +670,7 @@ private fun CraftEssenceGridTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                color = if (isBondCraftEssence(ce)) {
+                color = if (hasActiveBond) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -471,7 +679,7 @@ private fun CraftEssenceGridTile(
             )
 
             Text(
-                text = buildString {
+                text = item.footerOverride ?: buildString {
                     append("C${ce.cost}")
                     if (ce.collectionNo > 0) {
                         append(" #${ce.collectionNo}")

@@ -39,6 +39,8 @@ import com.fgo.bond.app.ui.pickers.CraftEssencePickerSheet
 import com.fgo.bond.app.ui.pickers.QuestPickerDialog
 import com.fgo.bond.app.ui.pickers.ServantPickerSheet
 import com.fgo.bond.app.ui.pickers.SlotEditorSheet
+import com.fgo.bond.app.ui.pickers.findOwnedCe
+import com.fgo.bond.app.ui.pickers.mergedCeSeriesFor
 import com.fgo.bond.core.model.*
 import com.fgo.bond.core.rules.BondGrandRules
 import com.fgo.bond.core.rules.BondReleaseRules
@@ -220,14 +222,33 @@ fun TeamInputTab(
             }
             item(key = "excluded_ces_card") {
                 Spacer(Modifier.height(10.dp))
-                ExcludedGridCard("排除 - 概念礼装", state.option.excludedCes, { showExcludeCePicker = true }) { id, mod ->
+                val collapsedExcludedCeIds = remember(state.option.excludedCes, state.dataset, state.account) {
+                    val seenSeries = HashSet<String>()
+                    val displayIds = LinkedHashSet<Int>()
+                    for (id in state.option.excludedCes.sorted()) {
+                        val series = mergedCeSeriesFor(id)
+                        if (series != null) {
+                            if (seenSeries.add(series.key)) {
+                                val members = series.memberIds.mapNotNull { state.dataset?.craftEssences?.get(it) }.sortedBy { it.id }
+                                val ownedRep = members.firstOrNull { findOwnedCe(state.account, it)?.owned == true }
+                                displayIds.add(ownedRep?.id ?: members.firstOrNull()?.id ?: id)
+                            }
+                        } else {
+                            displayIds.add(id)
+                        }
+                    }
+                    displayIds
+                }
+                ExcludedGridCard("排除 - 概念礼装", collapsedExcludedCeIds, { showExcludeCePicker = true }) { id, mod ->
                     val ce = state.dataset?.craftEssences?.get(id)
+                    val series = mergedCeSeriesFor(id)
+                    val removeIds = series?.memberIds ?: setOf(id)
                     CraftEssenceBorderedCard(
                         ce = ce,
                         hosts = state.hostConfig,
                         limitBreak = true,
-                        badgeText = if (ce == null) "#$id" else null,
-                        modifier = mod.clickable { actions.setExcludedCes(state.option.excludedCes - id) }
+                        badgeText = series?.shortBadge ?: if (ce == null) "#$id" else null,
+                        modifier = mod.clickable { actions.setExcludedCes(state.option.excludedCes - removeIds) }
                     )
                 }
             }
@@ -254,6 +275,7 @@ fun TeamInputTab(
             account = state.account,
             hostConfig = state.hostConfig,
             questIsUseGrandBoard = state.effectiveQuestIsUseGrandBoard,
+            activeEventId = state.resolvedQuest?.logicEventId ?: 0,
             onEnableGrandBoard = { actions.setForceGrandBoard(true) },
             onSave = { editingSlotPosition = null; actions.updateSlot(pos, it) },
             onClear = { editingSlotPosition = null; actions.updateSlot(pos, FormationSlotInput()) },
@@ -302,6 +324,7 @@ fun TeamInputTab(
             multiSelect = true,
             initialSelectedIds = state.option.excludedCes,
             defaultBondFilterOnly = true,
+            activeEventId = state.resolvedQuest?.logicEventId ?: 0,
             onMultiConfirm = { showExcludeCePicker = false; actions.setExcludedCes(it) },
             onDismiss = { showExcludeCePicker = false }
         )

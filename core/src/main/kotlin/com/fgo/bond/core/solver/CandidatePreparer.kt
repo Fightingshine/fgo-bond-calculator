@@ -72,10 +72,11 @@ internal object CandidatePreparer {
             .toList()
         val ces = mutableListOf<CandidateCe>()
         val skippedFamilyIds = HashSet<Int>()
-        for (family in listOf(BondCeIdentity.portraits, BondCeIdentity.fsn)) {
+        for (family in listOf(BondCeIdentity.portraits, BondCeIdentity.fsn, BondCeIdentity.culmination)) {
             val eligible = mutableListOf<Int>()
             val ownedIds = mutableListOf<Int>()
             for (id in family) {
+                if (BondCeIdentityMatcher.excluded(id, option.excludedCes)) continue
                 val ce = dataset.craftEssences[id] ?: continue
                 if (releasedEntities != null && id !in releasedEntities) continue
                 eligible += id

@@ -36,6 +36,7 @@ fun SlotEditorSheet(
     account: UserAccountProfile?,
     hostConfig: HostConfig,
     questIsUseGrandBoard: Boolean,
+    activeEventId: Int = 0,
     onEnableGrandBoard: () -> Unit = {},
     onSave: (FormationSlotInput) -> Unit,
     onClear: () -> Unit,
@@ -467,6 +468,7 @@ fun SlotEditorSheet(
             multiSelect = false,
             initialSelectedIds = setOfNotNull(equip1?.id),
             defaultBondFilterOnly = true,
+            activeEventId = activeEventId,
             onSingleSelect = { ceId ->
                 val ceData = dataset?.craftEssences?.get(ceId)
                 val ownedCe = if (!isSupport && ceData != null) findOwnedCe(account, ceData) else null
@@ -487,6 +489,7 @@ fun SlotEditorSheet(
             multiSelect = false,
             initialSelectedIds = setOfNotNull(equip3?.id),
             defaultBondFilterOnly = true,
+            activeEventId = activeEventId,
             onSingleSelect = { ceId ->
                 val ceData = dataset?.craftEssences?.get(ceId)
                 val ownedCe = if (!isSupport && ceData != null) findOwnedCe(account, ceData) else null

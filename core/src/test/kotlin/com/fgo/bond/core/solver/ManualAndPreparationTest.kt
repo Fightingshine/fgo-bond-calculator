@@ -319,5 +319,65 @@ class ManualAndPreparationTest {
         assertEquals(7, emptyFreeBest.slots[0].servantId)
         assertNull(emptyFreeBest.slots[1].servantId)
     }
+
+    @Test fun culminationPortraitsAndFsnSeriesCollapseToSingleRepresentative() = kotlinx.coroutines.runBlocking {
+        val ces = buildMap {
+            for (id in listOf(9311310, 9311320, 9311330)) {
+                put(
+                    id,
+                    CraftEssenceData(
+                        id = id, collectionNo = 2512 + (id - 9311310) / 10, cost = 9,
+                        normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 20)),
+                        mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 20))
+                    )
+                )
+            }
+            for (id in listOf(9308100, 9308110)) {
+                put(
+                    id,
+                    CraftEssenceData(
+                        id = id, collectionNo = 1973 + (id - 9308100) / 10, cost = 9, hasTraitBondEffect = true,
+                        normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 100, targetPartial = listOf(2883))),
+                        mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 100, targetPartial = listOf(2883)))
+                    )
+                )
+            }
+            for (id in listOf(9400970, 9400980)) {
+                put(
+                    id,
+                    CraftEssenceData(
+                        id = id, collectionNo = 99 + (id - 9400970) / 10, cost = 5,
+                        normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, value = 50)),
+                        mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, value = 50))
+                    )
+                )
+            }
+        }
+        val data = CompactBondDataset(
+            servants = mapOf(1 to ServantData(1, collectionNo = 1, cost = 3, baseTraits = listOf(2883))),
+            craftEssences = ces
+        )
+        val account = UserAccountProfile(
+            friendCode = "999",
+            ownedCes = mapOf(
+                2513 to OwnedCeState(2513, owned = true, lv = 1, limitCount = 0), // 9311320
+                1974 to OwnedCeState(1974, owned = true, lv = 1, limitCount = 0), // 9308110
+                100 to OwnedCeState(100, owned = true, lv = 1, limitCount = 0)    // 9400980
+            )
+        )
+        val quest = QuestPhaseData(10, bond = 1000)
+        val formation = FormationSetup(listOf(FormationSlotInput(), FormationSlotInput(), FormationSlotInput(isSupport = true), FormationSlotInput(), FormationSlotInput(), FormationSlotInput()))
+        val prepared = CandidatePreparer.prepare(data, quest, formation, option(), account)
+        val summaryIds = (prepared.candidateCes.traitRestricted + prepared.candidateCes.limited + prepared.candidateCes.repeatable).toSet()
+        // 每个系列均只保留 1 张（优先已持有成员）
+        assertEquals(setOf(9311320, 9308110, 9400980), summaryIds)
+
+        // 排除全部英灵极点 ID 后，该系列彻底移除
+        val excluded = CandidatePreparer.prepare(
+            data, quest, formation, option().copy(excludedCes = setOf(9311310, 9311320, 9311330)), account
+        )
+        val afterExclude = (excluded.candidateCes.traitRestricted + excluded.candidateCes.limited + excluded.candidateCes.repeatable).toSet()
+        assertEquals(setOf(9308110, 9400980), afterExclude)
+    }
 }
 

@@ -5,11 +5,20 @@ import com.fgo.bond.core.model.*
 object BondCeIdentity {
     val portraits: Set<Int> = (9400970..9401060 step 10).toSet()
     val fsn: Set<Int> = (9308100..9308160 step 10).toSet()
+    val culmination: Set<Int> = (9311310..9311510 step 10).toSet()
     val uniqueIds: Set<Int> = setOf(9403520, 9401970)
 
     private fun family(id: Int): Set<Int>? = when (id) {
         in portraits -> portraits
         in fsn -> fsn
+        else -> null
+    }
+
+    /** 合并展示用的同效果系列（含 10 张英灵肖像 +50、7 张英灵逢魔 FSN+10%、21 张英灵极点 +2%）。 */
+    fun displaySeriesOf(id: Int): Set<Int>? = when (id) {
+        in portraits -> portraits
+        in fsn -> fsn
+        in culmination -> culmination
         else -> null
     }
 

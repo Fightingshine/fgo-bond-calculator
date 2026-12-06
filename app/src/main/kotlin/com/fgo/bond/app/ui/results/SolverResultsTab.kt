@@ -108,6 +108,7 @@ import com.fgo.bond.core.model.SolvedSlot
 import com.fgo.bond.core.model.SolvedTeam
 import com.fgo.bond.core.model.SolverPhase
 import com.fgo.bond.core.model.UserAccountProfile
+import com.fgo.bond.core.rules.BondCeIdentity
 import com.fgo.bond.core.rules.BondEffectExtractor
 import com.fgo.bond.core.rules.BondFlatFiveRule
 import kotlinx.coroutines.CancellationException
@@ -1665,7 +1666,7 @@ private fun FreeCeTile(
                     )
                 }
                 Text(
-                    text = freeCe.ce?.let { it.nameCn.ifBlank { it.name } } ?: "#${freeCe.choice.id}",
+                    text = displayFreeCeName(freeCe.choice.id, freeCe.ce),
                     fontSize = 8.5.sp,
                     lineHeight = 10.5.sp,
                     color = colorScheme.onSurfaceVariant,
@@ -1985,7 +1986,7 @@ private fun FreeCeInfoDialog(
                 }
 
                 is GroupedFreeCe.Specific -> {
-                    val ceName = freeCe.ce?.let { it.nameCn.ifBlank { it.name } } ?: "礼装 #${freeCe.choice.id}"
+                    val ceName = displayFreeCeName(freeCe.choice.id, freeCe.ce)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -2352,7 +2353,7 @@ private fun CandidateCeGridRows(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = ce?.let { it.nameCn.ifBlank { it.name } } ?: "#$ceId",
+                            text = displayFreeCeName(ceId, ce),
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3425,6 +3426,13 @@ private fun DetailKeyValueRow(
 // ===========================
 // Free CE Grouping & Helpers
 // ===========================
+
+private fun displayFreeCeName(ceId: Int, ce: CraftEssenceData?): String = when (ceId) {
+    in BondCeIdentity.portraits -> "英灵肖像"
+    in BondCeIdentity.fsn -> "英灵逢魔"
+    in BondCeIdentity.culmination -> "英灵极点"
+    else -> ce?.let { it.nameCn.ifBlank { it.name } } ?: "#$ceId"
+}
 
 private fun isFlatFiveCe(
     ce: CraftEssenceData?,
