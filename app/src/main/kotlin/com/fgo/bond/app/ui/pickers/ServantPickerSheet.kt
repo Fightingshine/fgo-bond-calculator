@@ -184,6 +184,7 @@ fun ServantPickerSheet(
     var selectedRarities by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var bondComparator by remember { mutableStateOf(BondComparator.LT) }
     var selectedBondThreshold by remember { mutableStateOf<Int?>(null) }
+    var bondNotFullOnly by remember { mutableStateOf(false) }
     var grandOnly by remember { mutableStateOf(false) }
     var selectedTraitCeIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var traitCeMatchAll by remember { mutableStateOf(false) }
@@ -201,6 +202,11 @@ fun ServantPickerSheet(
     val grandCount = remember(account) {
         account?.ownedServants?.values?.count { it.owned && it.grandSvt } ?: 0
     }
+    val reachBondLimitCount = remember(account, dataset) {
+        account?.ownedServants?.values?.count {
+            it.owned && it.isReachBondLimit && (dataset == null || dataset.servants[it.svtId]?.isUserSvt == true)
+        } ?: 0
+    }
 
     val traitBondCes = remember(dataset) {
         dataset?.craftEssences?.values
@@ -213,6 +219,7 @@ fun ServantPickerSheet(
         selectedClasses.isNotEmpty() ||
         selectedRarities.isNotEmpty() ||
         selectedBondThreshold != null ||
+        bondNotFullOnly ||
         grandOnly ||
         selectedTraitCeIds.isNotEmpty() ||
         sortKey != ServantSortKey.COLLECTION_NO ||
@@ -226,6 +233,7 @@ fun ServantPickerSheet(
         selectedRarities = emptySet()
         bondComparator = BondComparator.LT
         selectedBondThreshold = null
+        bondNotFullOnly = false
         grandOnly = false
         selectedTraitCeIds = emptySet()
         traitCeMatchAll = false
@@ -242,6 +250,7 @@ fun ServantPickerSheet(
         selectedRarities,
         bondComparator,
         selectedBondThreshold,
+        bondNotFullOnly,
         grandOnly,
         selectedTraitCeIds,
         traitCeMatchAll,
@@ -323,6 +332,10 @@ fun ServantPickerSheet(
                     BondComparator.GT -> rank > threshold
                     BondComparator.EQ -> rank == threshold
                 }
+            }
+            .filter { svt ->
+                if (!bondNotFullOnly) true
+                else account?.ownedServants?.get(svt.id)?.takeIf { it.owned }?.isReachBondLimit != true
             }
             .filter { svt ->
                 if (activeTraitCes.isEmpty()) {
@@ -650,6 +663,27 @@ fun ServantPickerSheet(
                             )
                         }
                     }
+                    if (reachBondLimitCount > 0) {
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            onClick = { bondNotFullOnly = !bondNotFullOnly },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (bondNotFullOnly) ChaldeaTealPrimary else MaterialTheme.colorScheme.surfaceContainerLowest,
+                            contentColor = if (bondNotFullOnly) Color.White else ChaldeaTealPrimary,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (bondNotFullOnly) ChaldeaTealPrimary else ChaldeaSegmentBorder
+                            )
+                        ) {
+                            Text(
+                                text = "排除满绊($reachBondLimitCount)",
+                                fontSize = 11.sp,
+                                lineHeight = 13.sp,
+                                fontWeight = if (bondNotFullOnly) FontWeight.SemiBold else FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     if (multiSelect && selectedIds.isNotEmpty()) {
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -761,7 +795,7 @@ fun ServantPickerSheet(
                                         isGrand = isGrand,
                                         badgeText = if (multiSelect && isSelected) "✓" else null,
                                         overlayText = if (owned != null && owned.owned) {
-                                            "绊${owned.friendshipRank}"
+                                            if (owned.isReachBondLimit) "绊${owned.friendshipRank}满" else "绊${owned.friendshipRank}"
                                         } else {
                                             null
                                         }
@@ -820,6 +854,7 @@ fun ServantPickerSheet(
             hostConfig = hostConfig,
             accountAvailable = account != null,
             grandCount = grandCount,
+            reachBondLimitCount = reachBondLimitCount,
             useGrid = useGrid,
             ownedMode = ownedMode,
             sortKey = sortKey,
@@ -828,6 +863,7 @@ fun ServantPickerSheet(
             selectedRarities = selectedRarities,
             bondComparator = bondComparator,
             selectedBondThreshold = selectedBondThreshold,
+            bondNotFullOnly = bondNotFullOnly,
             grandOnly = grandOnly,
             traitBondCes = traitBondCes,
             selectedTraitCeIds = selectedTraitCeIds,
@@ -860,6 +896,7 @@ fun ServantPickerSheet(
             onToggleBondThreshold = { threshold ->
                 selectedBondThreshold = if (selectedBondThreshold == threshold) null else threshold
             },
+            onToggleBondNotFullOnly = { bondNotFullOnly = !bondNotFullOnly },
             onToggleGrandOnly = { grandOnly = !grandOnly },
             onToggleTraitCe = { ceId ->
                 selectedTraitCeIds = if (ceId in selectedTraitCeIds) {
@@ -937,13 +974,13 @@ private fun ServantListTile(
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = if (ownedState.isReachBondLimit) {
-                        "绊${ownedState.friendshipRank} 满"
+                        "绊${ownedState.friendshipRank}/${ownedState.maxFriendshipRank} 满"
                     } else {
                         "绊${ownedState.friendshipRank}/${ownedState.maxFriendshipRank}"
                     },
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = ChaldeaTealPrimary
+                    color = if (ownedState.isReachBondLimit) MaterialTheme.colorScheme.error else ChaldeaTealPrimary
                 )
             }
         }
@@ -964,6 +1001,7 @@ private fun ServantFilterBottomSheet(
     hostConfig: HostConfig,
     accountAvailable: Boolean,
     grandCount: Int,
+    reachBondLimitCount: Int,
     useGrid: Boolean,
     ownedMode: OwnedFilterMode,
     sortKey: ServantSortKey,
@@ -972,6 +1010,7 @@ private fun ServantFilterBottomSheet(
     selectedRarities: Set<Int>,
     bondComparator: BondComparator,
     selectedBondThreshold: Int?,
+    bondNotFullOnly: Boolean,
     grandOnly: Boolean,
     traitBondCes: List<CraftEssenceData>,
     selectedTraitCeIds: Set<Int>,
@@ -983,6 +1022,7 @@ private fun ServantFilterBottomSheet(
     onToggleRarity: (Int) -> Unit,
     onBondComparatorChange: (BondComparator) -> Unit,
     onToggleBondThreshold: (Int) -> Unit,
+    onToggleBondNotFullOnly: () -> Unit,
     onToggleGrandOnly: () -> Unit,
     onToggleTraitCe: (Int) -> Unit,
     onTraitCeMatchAllChange: (Boolean) -> Unit,
@@ -1288,6 +1328,12 @@ private fun ServantFilterBottomSheet(
                             }
                         }
                     }
+                    ChaldeaOutlineToggleButton(
+                        text = if (accountAvailable) "排除已满羁绊 ($reachBondLimitCount)" else "排除已满羁绊",
+                        selected = bondNotFullOnly,
+                        onClick = onToggleBondNotFullOnly,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
                 // 6. 冠位 (仅冠位 toggle button)

@@ -310,6 +310,7 @@ fun SolverResultsTab(
             teamCount = orderedTeams.size,
             bandCount = scoreGroups.size,
             teapotTimes = displayTeapotTimes,
+            bondNotFullOnly = activeOption.bondNotFullOnly,
             isSolving = state.isSolving,
             runState = state.runState,
             status = statusPresentation,
@@ -328,6 +329,7 @@ fun SolverResultsTab(
                 item(key = "search_details") {
                     SearchDetailsAccordion(
                         result = result,
+                        option = activeOption,
                         expanded = searchDetailsExpanded,
                         onToggle = { searchDetailsExpanded = !searchDetailsExpanded }
                     )
@@ -499,6 +501,7 @@ private fun ResultsSummaryCard(
     teamCount: Int,
     bandCount: Int,
     teapotTimes: Int,
+    bondNotFullOnly: Boolean,
     isSolving: Boolean,
     runState: SolverRunUiState,
     status: StatusPresentation,
@@ -628,13 +631,13 @@ private fun ResultsSummaryCard(
                 }
             }
 
-            // 候选池摘要行（从者数 + 礼装 M+ 可点击标签）
+            // 候选池摘要行（从者数 + 礼装 M+ 可点击标签 + 已排满绊标识）
             val svtIds = result?.candidateSvtIds
             val candidateCes = result?.candidateCes
-            if (svtIds != null || candidateCes != null) {
+            if (svtIds != null || candidateCes != null || bondNotFullOnly) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (svtIds != null) {
@@ -675,6 +678,20 @@ private fun ResultsSummaryCard(
                                 ),
                                 color = colorScheme.primary,
                                 fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    if (bondNotFullOnly) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "已排满绊",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -730,6 +747,7 @@ private fun DiscreteFiveSegmentPulseBar(modifier: Modifier = Modifier) {
 @Composable
 private fun SearchDetailsAccordion(
     result: BondSolverResult?,
+    option: BondSolverOption,
     expanded: Boolean,
     onToggle: () -> Unit
 ) {
@@ -803,6 +821,8 @@ private fun SearchDetailsAccordion(
                     DiagnosticRow("理论组合数", combinationsText)
                     DiagnosticRow("耗时", elapsedText)
                     DiagnosticRow("固定 COST / COST 上限", costText)
+                    DiagnosticRow("排除已满羁绊", if (option.bondNotFullOnly) "是" else "否")
+                    DiagnosticRow("羁绊上限筛选", if (option.maxBond <= 0) "不限" else "< ${option.maxBond}")
                     DiagnosticRow("从者等价类", result?.servantClassCount?.let(::formatInt) ?: "—")
                     DiagnosticRow("礼装等价类", result?.ownedCeClassCount?.let(::formatInt) ?: "—")
                     DiagnosticRow(

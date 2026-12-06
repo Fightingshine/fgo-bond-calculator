@@ -3,6 +3,7 @@
 package com.fgo.bond.app.ui.team
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -71,6 +72,7 @@ fun TeamInputTab(
     var pendingMaxServantsReduction by remember { mutableStateOf<Int?>(null) }
     var showExcludeSvtPicker by remember { mutableStateOf(false) }
     var showExcludeCePicker by remember { mutableStateOf(false) }
+    var showMaxBondListDialog by remember { mutableStateOf(false) }
     var numberDialog by remember { mutableStateOf<NumberDialogState?>(null) }
 
     val defaultMaxCost = remember(state.dataset) { state.dataset?.userLevel?.values?.maxOrNull() ?: 0 }
@@ -79,6 +81,18 @@ fun TeamInputTab(
         state.account?.masterLevel?.takeIf { it > 0 }?.let { state.dataset?.userLevel?.get(it) }
     }
     val effectiveMaxCost = state.option.maxCost ?: defaultMaxCost
+    val maxBondServants = remember(state.account, state.dataset) {
+        state.account?.ownedServants?.values
+            ?.filter { it.owned && it.isReachBondLimit && (state.dataset == null || state.dataset.servants[it.svtId]?.isUserSvt == true) }
+            ?.sortedWith(
+                compareByDescending<OwnedServantState> { it.friendshipRank }
+                    .thenBy { state.dataset?.servants?.get(it.svtId)?.collectionNo ?: Int.MAX_VALUE }
+                    .thenBy { it.svtId }
+            )
+            .orEmpty()
+    }
+    val reachBondLimitCount = maxBondServants.size
+    val bond15Count = remember(maxBondServants) { maxBondServants.count { it.friendshipRank >= 15 } }
 
     Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(
@@ -102,6 +116,8 @@ fun TeamInputTab(
             item(key = "formation_section") {
                 FormationSection(
                     state = state,
+                    reachBondLimitCount = reachBondLimitCount,
+                    onToggleBondNotFullOnly = { actions.setBondNotFullOnly(!state.option.bondNotFullOnly) },
                     onSlotClick = { editingSlotPosition = it },
                     onClearServants = {
                         for (pos in 0 until kSlotCount) {
@@ -159,11 +175,40 @@ fun TeamInputTab(
                 )
             }
             item(key = "account_filters_section") {
-                AccountFiltersSection(state = state, actions = actions, onEditMaxBond = { numberDialog = NumberDialogState.MaxBond })
+                AccountFiltersSection(
+                    state = state,
+                    reachBondLimitCount = reachBondLimitCount,
+                    bond15Count = bond15Count,
+                    actions = actions,
+                    onEditMaxBond = { numberDialog = NumberDialogState.MaxBond }
+                )
             }
             item(key = "excluded_servants_card") {
                 Spacer(Modifier.height(10.dp))
-                ExcludedGridCard("排除 - 从者", state.option.excludedSvts, { showExcludeSvtPicker = true }) { id, mod ->
+                ExcludedGridCard(
+                    title = "排除 - 从者",
+                    ids = state.option.excludedSvts,
+                    onAddClick = { showExcludeSvtPicker = true },
+                    headerAction = {
+                        BondNotFullTogglePill(
+                            enabled = state.option.bondNotFullOnly,
+                            hasAccount = state.account != null,
+                            reachBondLimitCount = reachBondLimitCount,
+                            onToggle = { actions.setBondNotFullOnly(!state.option.bondNotFullOnly) }
+                        )
+                    },
+                    subHeader = if (state.option.bondNotFullOnly) {
+                        {
+                            MaxBondExcludedBanner(
+                                hasAccount = state.account != null,
+                                reachBondLimitCount = reachBondLimitCount,
+                                bond15Count = bond15Count,
+                                onInspect = { showMaxBondListDialog = true },
+                                onOpenImport = { actions.openRoute(AppRoute.IMPORT_TOPLOGIN) }
+                            )
+                        }
+                    } else null
+                ) { id, mod ->
                     val svt = state.dataset?.servants?.get(id)
                     ServantBorderedCard(
                         servant = svt,
@@ -261,6 +306,19 @@ fun TeamInputTab(
             onDismiss = { showExcludeCePicker = false }
         )
     }
+    if (showMaxBondListDialog) {
+        MaxBondServantsDialog(
+            maxBondServants = maxBondServants,
+            bond15Count = bond15Count,
+            dataset = state.dataset,
+            hosts = state.hostConfig,
+            onDisable = {
+                showMaxBondListDialog = false
+                actions.setBondNotFullOnly(false)
+            },
+            onDismiss = { showMaxBondListDialog = false }
+        )
+    }
     state.validationError?.let { ValidationErrorDialog(it, state, actions::dismissValidationError) }
 }
 
@@ -314,7 +372,7 @@ private fun TeamNumberDialogs(
             label = "最大羁绊等级（0 = 不限，1–15）",
             initialText = state.option.maxBond.toString(),
             allowDecimal = false,
-            helperText = "设为 0 表示不限制；设置 N（1–15）时按羁绊条件筛选自由从者。",
+            helperText = "设为 0 表示不限制；设置 N（1–15）时仅纳入当前羁绊 < N 的自由从者（例如设为 15 即排除 15 绊）。",
             onDismiss = onDismiss,
             onConfirm = { raw -> actions.setMaxBond((raw.toIntOrNull() ?: 0).coerceIn(0, 15)); onDismiss() }
         )
@@ -481,6 +539,8 @@ private fun QuestWarningStrip(message: String, enabled: Boolean, onRetry: () -> 
 @Composable
 private fun FormationSection(
     state: MainUiState,
+    reachBondLimitCount: Int,
+    onToggleBondNotFullOnly: () -> Unit,
     onSlotClick: (Int) -> Unit,
     onClearServants: () -> Unit,
     onClearCes: () -> Unit
@@ -488,7 +548,17 @@ private fun FormationSection(
     val maxServants = state.option.maxServants.coerceIn(1, kSlotCount)
     val questHasGrandBoard = state.effectiveQuestIsUseGrandBoard
 
-    ChaldeaSectionHeader("队伍")
+    ChaldeaSectionHeader(
+        title = "队伍",
+        trailing = {
+            BondNotFullTogglePill(
+                enabled = state.option.bondNotFullOnly,
+                hasAccount = state.account != null,
+                reachBondLimitCount = reachBondLimitCount,
+                onToggle = onToggleBondNotFullOnly
+            )
+        }
+    )
     ChaldeaTileGroup {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp)) {
             Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -864,7 +934,13 @@ private fun GeneralLimitsSection(
 }
 
 @Composable
-private fun AccountFiltersSection(state: MainUiState, actions: MainActions, onEditMaxBond: () -> Unit) {
+private fun AccountFiltersSection(
+    state: MainUiState,
+    reachBondLimitCount: Int,
+    bond15Count: Int,
+    actions: MainActions,
+    onEditMaxBond: () -> Unit
+) {
     val headerTitle = state.account?.let { acc ->
         "筛选 - 从者 (当前账号: [${formatShortRegionName(acc.region)}] ${acc.friendCode.ifBlank { "已导入" }})"
     } ?: "筛选 - 从者 (未导入账号)"
@@ -895,13 +971,18 @@ private fun AccountFiltersSection(state: MainUiState, actions: MainActions, onEd
         )
         Row(Modifier.fillMaxWidth().clickable(onClick = onEditMaxBond).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("羁绊", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-            Text(if (state.option.maxBond <= 0) "不限" else "≤${state.option.maxBond}", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+            Text(if (state.option.maxBond <= 0) "不限" else "<${state.option.maxBond}", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+        }
+        val bondNotFullSubtitle = when {
+            state.account == null -> "排除已达当前羁绊上限的从者（需先导入抓包账号）"
+            reachBondLimitCount > 0 -> "排除已达当前羁绊上限的从者（含未喂梦火 10–14 绊及 15 绊；当前账号 $reachBondLimitCount 骑满绊，其中 15 绊 $bond15Count 骑）"
+            else -> "排除已达当前羁绊上限的从者（当前账号暂无满绊从者）"
         }
         ChaldeaSwitchRow(
-            title = "仅未满绊",
+            title = "排除已满羁绊从者",
             checked = state.option.bondNotFullOnly,
             onCheckedChange = actions::setBondNotFullOnly,
-            subtitle = if (state.account == null && state.option.bondNotFullOnly) "需先导入账号" else null,
+            subtitle = bondNotFullSubtitle,
             subtitleIsWarning = state.account == null && state.option.bondNotFullOnly
         )
         HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
@@ -916,20 +997,199 @@ private fun AccountFiltersSection(state: MainUiState, actions: MainActions, onEd
 }
 
 @Composable
+private fun BondNotFullTogglePill(
+    enabled: Boolean,
+    hasAccount: Boolean,
+    reachBondLimitCount: Int,
+    onToggle: () -> Unit
+) {
+    val label = buildString {
+        append(if (enabled) "已排满绊" else "排除满绊")
+        if (hasAccount) append("($reachBondLimitCount)")
+    }
+    Surface(
+        onClick = onToggle,
+        shape = RoundedCornerShape(999.dp),
+        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        contentColor = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+        border = if (enabled) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            if (enabled) {
+                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(13.dp))
+            }
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun MaxBondExcludedBanner(
+    hasAccount: Boolean,
+    reachBondLimitCount: Int,
+    bond15Count: Int,
+    onInspect: () -> Unit,
+    onOpenImport: () -> Unit
+) {
+    val containerColor = if (!hasAccount) {
+        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+    }
+    val textColor = if (!hasAccount) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(containerColor)
+            .clickable(enabled = !hasAccount || reachBondLimitCount > 0) {
+                if (!hasAccount) onOpenImport() else onInspect()
+            }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = when {
+                !hasAccount -> "已开启排除满绊，请先导入账号以识别满绊从者"
+                reachBondLimitCount > 0 -> "已自动排除 $reachBondLimitCount 骑满绊从者（含 15 绊 $bond15Count 骑，自由位不选入）"
+                else -> "已开启排除满绊（当前账号暂无满绊从者）"
+            },
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = textColor,
+            modifier = Modifier.weight(1f)
+        )
+        if (!hasAccount) {
+            Spacer(Modifier.width(8.dp))
+            Text("去导入", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+        } else if (reachBondLimitCount > 0) {
+            Spacer(Modifier.width(8.dp))
+            Text("查看", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun MaxBondServantsDialog(
+    maxBondServants: List<OwnedServantState>,
+    bond15Count: Int,
+    dataset: CompactBondDataset?,
+    hosts: HostConfig,
+    onDisable: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("已自动排除的满绊从者 (${maxBondServants.size})", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "含 15 绊 $bond15Count 骑，其余为达到当前梦火上限（如 10/10–14/14）",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                maxBondServants.forEach { owned ->
+                    val svt = dataset?.servants?.get(owned.svtId)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ServantBorderedCard(
+                            servant = svt,
+                            hosts = hosts,
+                            isGrand = owned.grandSvt,
+                            modifier = Modifier.width(34.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = svt?.let { it.nameCn.ifBlank { it.name } } ?: "从者 #${owned.svtId}",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (svt != null) {
+                                Text(
+                                    text = "#${svt.collectionNo} · ★${svt.rarity} · C${svt.cost}",
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                        ) {
+                            Text(
+                                text = "绊${owned.friendshipRank}/${owned.maxFriendshipRank} 满",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("确定") } },
+        dismissButton = { TextButton(onClick = onDisable) { Text("关闭排除满绊") } }
+    )
+}
+
+@Composable
 private fun ExcludedGridCard(
     title: String,
     ids: Set<Int>,
     onAddClick: () -> Unit,
+    headerAction: (@Composable () -> Unit)? = null,
+    subHeader: (@Composable () -> Unit)? = null,
     itemContent: @Composable (id: Int, modifier: Modifier) -> Unit
 ) {
     val sortedIds = remember(ids) { ids.sorted() }
     ChaldeaTileGroup {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+            if (headerAction != null) {
+                headerAction()
+                Spacer(Modifier.width(4.dp))
+            }
             IconButton(onClick = onAddClick) {
                 Icon(Icons.Outlined.AddCircleOutline, "添加$title", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(26.dp))
             }
         }
+        subHeader?.invoke()
         if (sortedIds.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 sortedIds.chunked(kSlotCount).forEach { rowIds ->

@@ -2,6 +2,7 @@ package com.fgo.bond.core.solver
 
 import com.fgo.bond.core.model.*
 import com.fgo.bond.core.rules.BondGrandRules
+import kotlinx.coroutines.flow.last
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
@@ -238,6 +239,85 @@ class ManualAndPreparationTest {
         assertEquals((0..4).toList(), traitRequirement.allowedLimits)
         assertTrue(traitRequirement.restricted)
         assertEquals(listOf(70), traitRequirement.unreleasedCostumes)
+    }
+
+    @Test fun bondNotFullOnlyExcludesServantsAtCurrentBondCapWhilePreservingFixedAndBelowCap() = kotlinx.coroutines.runBlocking {
+        val data = CompactBondDataset(
+            servants = mapOf(
+                1 to ServantData(1, collectionNo = 1, cost = 7, baseTraits = listOf(100)), // 10/10 满绊（未喂梦火）
+                2 to ServantData(2, collectionNo = 2, cost = 7, baseTraits = listOf(101)), // 14/14 满绊（未喂第5梦火）
+                3 to ServantData(3, collectionNo = 3, cost = 7, baseTraits = listOf(102)), // 15/15 满15绊
+                4 to ServantData(4, collectionNo = 4, cost = 7, baseTraits = listOf(103)), // 14/15 未满绊（已喂梦火）
+                5 to ServantData(5, collectionNo = 5, cost = 7, baseTraits = listOf(104)), // 9/10 未满绊
+                6 to ServantData(6, collectionNo = 6, cost = 7, baseTraits = listOf(105)), // 未持有占位 (owned=false, 0/0)
+                7 to ServantData(7, collectionNo = 7, cost = 7, baseTraits = listOf(106))  // 固定槽 15/15 满绊从者
+            ),
+            craftEssences = mapOf(
+                20 to CraftEssenceData(
+                    20, collectionNo = 20, cost = 12,
+                    normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 50)),
+                    mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 50))
+                )
+            )
+        )
+        val account = UserAccountProfile(
+            friendCode = "123456789",
+            ownedServants = mapOf(
+                1 to OwnedServantState(1, friendshipRank = 10, maxFriendshipRank = 10, unlockedCostumes = emptySet(), instances = emptyList(), owned = true),
+                2 to OwnedServantState(2, friendshipRank = 14, maxFriendshipRank = 14, unlockedCostumes = emptySet(), instances = emptyList(), owned = true),
+                3 to OwnedServantState(3, friendshipRank = 15, maxFriendshipRank = 15, unlockedCostumes = emptySet(), instances = emptyList(), owned = true),
+                4 to OwnedServantState(4, friendshipRank = 14, maxFriendshipRank = 15, unlockedCostumes = emptySet(), instances = emptyList(), owned = true),
+                5 to OwnedServantState(5, friendshipRank = 9, maxFriendshipRank = 10, unlockedCostumes = emptySet(), instances = emptyList(), owned = true),
+                6 to OwnedServantState(6, friendshipRank = 0, maxFriendshipRank = 0, unlockedCostumes = emptySet(), instances = emptyList(), owned = false),
+                7 to OwnedServantState(7, friendshipRank = 15, maxFriendshipRank = 15, unlockedCostumes = emptySet(), instances = emptyList(), owned = true)
+            )
+        )
+        val quest = QuestPhaseData(99, bond = 1000)
+        val formation = FormationSetup(
+            listOf(
+                FormationSlotInput(servantId = 7), // 手动固定的 15/15 从者
+                FormationSlotInput(),              // 自由槽
+                FormationSlotInput(isSupport = true),
+                FormationSlotInput(),
+                FormationSlotInput(),
+                FormationSlotInput()
+            )
+        )
+
+        // 开启 bondNotFullOnly + favoriteSvtOnly：排除 10/10、14/14、15/15；保留 14/15 与 9/10；固定槽 7 不受影响
+        val ownedOnlyOpt = option().copy(
+            maxServants = 3,
+            favoriteSvtOnly = true,
+            maxBond = 0,
+            bondNotFullOnly = true
+        )
+        val preparedOwned = CandidatePreparer.prepare(data, quest, formation, ownedOnlyOpt, account)
+        val fixedIds = preparedOwned.positions[0].servants.mapNotNull { it.first }.toSet()
+        val freeIds = preparedOwned.positions[1].servants.mapNotNull { it.first }.toSet()
+        assertEquals(setOf(7), fixedIds)
+        assertEquals(setOf(4, 5), freeIds)
+
+        // 关闭 favoriteSvtOnly 但仍开启 bondNotFullOnly：未持有占位记录(owned=false, 0/0)不被误判为满绊
+        val allSvtsOpt = ownedOnlyOpt.copy(favoriteSvtOnly = false)
+        val preparedAll = CandidatePreparer.prepare(data, quest, formation, allSvtsOpt, account)
+        val freeIdsAll = preparedAll.positions[1].servants.mapNotNull { it.first }.toSet()
+        assertEquals(setOf(4, 5, 6), freeIdsAll)
+
+        // 端到端求解：确认自由槽结果绝不选中 10/10、14/14、15/15 满绊从者
+        val solver = FormationBondSolver(data)
+        val result = requireNotNull(solver.solveProgressively(quest, formation, ownedOnlyOpt, account).last().result)
+        val best = requireNotNull(result.best)
+        assertEquals(7, best.slots[0].servantId)
+        assertTrue(best.slots[1].servantId in setOf(4, 5), "自由槽不应选中满绊从者，实际为 ${best.slots[1].servantId}")
+
+        // 全员满绊边界：自由池为空时仍可正常完成求解（自由槽置空）
+        val allFullAccount = account.copy(
+            ownedServants = account.ownedServants.filterKeys { it in setOf(1, 2, 3, 7) }
+        )
+        val emptyFreeResult = requireNotNull(solver.solveProgressively(quest, formation, ownedOnlyOpt, allFullAccount).last().result)
+        val emptyFreeBest = requireNotNull(emptyFreeResult.best)
+        assertEquals(7, emptyFreeBest.slots[0].servantId)
+        assertNull(emptyFreeBest.slots[1].servantId)
     }
 }
 

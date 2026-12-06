@@ -55,7 +55,21 @@ internal object CandidatePreparer {
         val fixedCost = BondNumericKernel.formationCost(dataset, formation.slots.take(option.maxServants.coerceIn(1, 6)))
         val release = BondReleaseRules.resolve(option.releaseReference, quest)
         val releasedEntities = if (release.region == Region.JP) null else BondReleaseRules.releasedEntityIds(dataset, release.region)
-        val servants = dataset.servants.values.asSequence().filter { it.collectionNo > 0 && it.isUserSvt }.filter { it.id !in option.excludedSvts }.filter { releasedEntities == null || it.id in releasedEntities }.filter { release != ReleaseReference.QUEST_CLOSED_AT || it.releasedAt <= 0 || it.releasedAt <= quest.closedAt }.filter { !option.favoriteSvtOnly || account?.ownedServants?.get(it.id)?.owned == true }.filter { option.maxBond <= 0 || account?.ownedServants?.get(it.id)?.friendshipRank?.let { bond -> bond < option.maxBond } != false }.filter { !option.bondNotFullOnly || account?.ownedServants?.get(it.id)?.isReachBondLimit != true }.toList()
+        val servants = dataset.servants.values.asSequence()
+            .filter { it.collectionNo > 0 && it.isUserSvt }
+            .filter { it.id !in option.excludedSvts }
+            .filter { releasedEntities == null || it.id in releasedEntities }
+            .filter { release != ReleaseReference.QUEST_CLOSED_AT || it.releasedAt <= 0 || it.releasedAt <= quest.closedAt }
+            .filter { !option.favoriteSvtOnly || account?.ownedServants?.get(it.id)?.owned == true }
+            .filter {
+                val owned = account?.ownedServants?.get(it.id)?.takeIf { o -> o.owned }
+                option.maxBond <= 0 || owned?.friendshipRank?.let { bond -> bond < option.maxBond } != false
+            }
+            .filter {
+                !option.bondNotFullOnly ||
+                    account?.ownedServants?.get(it.id)?.takeIf { o -> o.owned }?.isReachBondLimit != true
+            }
+            .toList()
         val ces = mutableListOf<CandidateCe>()
         val skippedFamilyIds = HashSet<Int>()
         for (family in listOf(BondCeIdentity.portraits, BondCeIdentity.fsn)) {
