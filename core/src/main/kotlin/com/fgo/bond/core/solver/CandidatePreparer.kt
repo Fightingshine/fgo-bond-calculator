@@ -71,22 +71,30 @@ internal object CandidatePreparer {
             }
             .toList()
         val ces = mutableListOf<CandidateCe>()
+        val explicitSupportAllow = option.supportAllowedCes.isNotEmpty()
         val skippedFamilyIds = HashSet<Int>()
         for (family in listOf(BondCeIdentity.portraits, BondCeIdentity.fsn, BondCeIdentity.culmination)) {
             val eligible = mutableListOf<Int>()
             val ownedIds = mutableListOf<Int>()
+            val supportPickedIds = mutableListOf<Int>()
             for (id in family) {
-                if (BondCeIdentityMatcher.excluded(id, option.excludedCes)) continue
                 val ce = dataset.craftEssences[id] ?: continue
-                if (releasedEntities != null && id !in releasedEntities) continue
+                val ownOk = !BondCeIdentityMatcher.excluded(id, option.excludedCes) &&
+                    (releasedEntities == null || id in releasedEntities)
+                val supportOk = explicitSupportAllow && BondCeIdentity.matchesSelection(id, option.supportAllowedCes)
+                if (!ownOk && !supportOk) continue
                 eligible += id
-                if (account?.ownedCes?.get(BondReleaseRules.collectionNo(ce.id, ce.collectionNo, account.region))?.owned == true) {
+                if (ownOk && account?.ownedCes?.get(BondReleaseRules.collectionNo(ce.id, ce.collectionNo, account.region))?.owned == true) {
                     ownedIds += id
+                }
+                if (supportOk && id in option.supportAllowedCes) {
+                    supportPickedIds += id
                 }
             }
             eligible.sort()
             ownedIds.sort()
-            val representative = (ownedIds.ifEmpty { eligible }).firstOrNull()
+            supportPickedIds.sort()
+            val representative = (ownedIds.ifEmpty { supportPickedIds }.ifEmpty { eligible }).firstOrNull()
             for (id in family) if (id != representative) skippedFamilyIds += id
         }
         val traitRestricted = sortedSetOf<Int>()
@@ -95,24 +103,34 @@ internal object CandidatePreparer {
         val ownedFivePercent = mutableListOf<CandidateCe>()
         for (ce in dataset.craftEssences.values.sortedBy { it.id }) {
             currentCoroutineContext().ensureActive()
-            if (ce.collectionNo <= 0 || BondCeIdentityMatcher.excluded(ce.id, option.excludedCes)) continue
-            if (ce.id in skippedFamilyIds) continue
-            if (releasedEntities != null && ce.id !in releasedEntities) continue
+            if (ce.collectionNo <= 0 || ce.id in skippedFamilyIds) continue
+            val excludedOwn = BondCeIdentityMatcher.excluded(ce.id, option.excludedCes)
+            val released = releasedEntities == null || ce.id in releasedEntities
+            val supportAllowed = if (explicitSupportAllow) {
+                BondCeIdentity.matchesSelection(ce.id, option.supportAllowedCes)
+            } else {
+                !excludedOwn && released
+            }
             val owned = account?.ownedCes?.get(BondReleaseRules.collectionNo(ce.id, ce.collectionNo, account.region))?.owned == true
-            val canOwn = !option.favoriteSvtEquipOnly || owned
+            val canOwn = !excludedOwn && released && (!option.favoriteSvtEquipOnly || owned)
+            if (!canOwn && !supportAllowed) continue
             val mlbRawOwn = if (canOwn) BondEffectExtractor.extractAll(ce, true, quest, false) else emptyList()
             val mlbOwn = if (mlbRawOwn.isNotEmpty() && mlbRawOwn.all(::isFreeEffect) && meetsMinimumOwn(ce, mlbRawOwn, quest.bond)) {
                 mlbRawOwn
             } else emptyList()
-            val mlbRawSupport = BondEffectExtractor.extractAll(ce, true, quest, true).filter(::isFreeEffect)
-            val mlbSupport = if (meetsMinimum(mlbRawSupport, quest.bond)) mlbRawSupport else emptyList()
+            val mlbRawSupport = if (supportAllowed) {
+                BondEffectExtractor.extractAll(ce, true, quest, true).filter(::isFreeEffect)
+            } else emptyList()
+            val mlbSupport = if (meetsMinimumSupport(mlbRawSupport, quest.bond, explicitSupportAllow)) mlbRawSupport else emptyList()
 
             val normalRawOwn = if (canOwn) BondEffectExtractor.extractAll(ce, false, quest, false) else emptyList()
             val normalOwnCandidate = if (normalRawOwn.isNotEmpty() && normalRawOwn.all(::isFreeEffect) && meetsMinimumOwn(ce, normalRawOwn, quest.bond)) {
                 normalRawOwn
             } else emptyList()
-            val normalRawSupport = BondEffectExtractor.extractAll(ce, false, quest, true).filter(::isFreeEffect)
-            val normalSupportCandidate = if (meetsMinimum(normalRawSupport, quest.bond)) normalRawSupport else emptyList()
+            val normalRawSupport = if (supportAllowed) {
+                BondEffectExtractor.extractAll(ce, false, quest, true).filter(::isFreeEffect)
+            } else emptyList()
+            val normalSupportCandidate = if (meetsMinimumSupport(normalRawSupport, quest.bond, explicitSupportAllow)) normalRawSupport else emptyList()
 
             val normalOwn = if (ceEffectsDominate(mlbOwn, normalOwnCandidate, dataset.maxFriendShipUpRatio)) {
                 emptyList()
@@ -409,6 +427,15 @@ internal object CandidatePreparer {
             if ((value > 0 && rate >= 0) || (rate >= 20 && value >= 0)) return true
         }
         return false
+    }
+
+    fun meetsMinimumSupport(effects: List<BondEffectData>, bond: Int, explicitAllow: Boolean): Boolean {
+        if (effects.isEmpty()) return false
+        if (meetsMinimum(effects, bond)) return true
+        if (!explicitAllow) return false
+        val rate = effects.sumOf { it.rate }
+        val value = effects.sumOf { it.value }
+        return (rate > 0 && value >= 0) || (value > 0 && rate >= 0)
     }
 
     fun meetsMinimum(effects: List<BondEffectData>, bond: Int): Boolean {

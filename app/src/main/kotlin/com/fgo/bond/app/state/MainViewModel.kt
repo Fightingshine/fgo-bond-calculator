@@ -407,6 +407,13 @@ class MainViewModel(
         }
     }
 
+    override fun setSupportAllowedCes(ids: Set<Int>) {
+        if (_uiState.value.option.supportAllowedCes == ids) return
+        updateSharedInput { state ->
+            state.copy(option = state.option.copy(supportAllowedCes = ids))
+        }
+    }
+
     override fun setMaxCandidateTeams(limit: Int) {
         val clamped = limit.coerceIn(1, 200)
         if (_uiState.value.option.maxCandidateTeams == clamped) return

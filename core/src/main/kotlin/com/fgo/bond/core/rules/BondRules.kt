@@ -24,6 +24,8 @@ object BondCeIdentity {
 
     fun of(id: Int): Int = family(id)?.first() ?: id
     fun excluded(id: Int, exclusions: Set<Int>): Boolean = id in exclusions || family(id)?.any { it in exclusions } == true
+    fun matchesSelection(id: Int, selection: Set<Int>): Boolean =
+        id in selection || displaySeriesOf(id)?.any { it in selection } == true
     fun requiresUniqueOwnedIdentity(ce: CraftEssenceData): Boolean =
         ce.hasTraitBondEffect || ce.id in uniqueIds || family(ce.id) != null
 }

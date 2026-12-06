@@ -178,7 +178,7 @@ private data class CePickerItem(
     val sortScore: Int
 )
 
-private fun countDistinctSelectedEntries(selectedIds: Set<Int>): Int {
+internal fun countDistinctSelectedEntries(selectedIds: Set<Int>): Int {
     val seenSeries = HashSet<String>()
     var count = 0
     for (id in selectedIds) {
@@ -190,6 +190,28 @@ private fun countDistinctSelectedEntries(selectedIds: Set<Int>): Int {
         }
     }
     return count
+}
+
+internal fun collapseCeIdsForDisplay(
+    ids: Set<Int>,
+    dataset: CompactBondDataset?,
+    account: UserAccountProfile?
+): Set<Int> {
+    val seenSeries = HashSet<String>()
+    val displayIds = LinkedHashSet<Int>()
+    for (id in ids.sorted()) {
+        val series = mergedCeSeriesFor(id)
+        if (series != null) {
+            if (seenSeries.add(series.key)) {
+                val members = series.memberIds.mapNotNull { dataset?.craftEssences?.get(it) }.sortedBy { it.id }
+                val ownedRep = members.firstOrNull { findOwnedCe(account, it)?.owned == true }
+                displayIds.add(ownedRep?.id ?: members.firstOrNull()?.id ?: id)
+            }
+        } else {
+            displayIds.add(id)
+        }
+    }
+    return displayIds
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

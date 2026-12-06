@@ -88,6 +88,7 @@ interface MainActions {
     fun setFavoriteSvtEquipOnly(enabled: Boolean)
     fun setExcludedSvts(ids: Set<Int>)
     fun setExcludedCes(ids: Set<Int>)
+    fun setSupportAllowedCes(ids: Set<Int>)
     fun setMaxCandidateTeams(limit: Int)
 
     // Solver Execution & Results

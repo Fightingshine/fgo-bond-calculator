@@ -289,6 +289,7 @@ data class BondSolverOption(
     val bondNotFullOnly: Boolean = false,
     val excludedSvts: Set<Int> = emptySet(),
     val excludedCes: Set<Int> = emptySet(),
+    val supportAllowedCes: Set<Int> = emptySet(),
     val maxCandidateTeams: Int = 100,
     val maxServants: Int = 6,
     val searchFixedAscensions: Boolean = true,

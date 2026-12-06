@@ -89,6 +89,8 @@ import com.fgo.bond.app.state.SolverRunUiState
 import com.fgo.bond.app.ui.components.CraftEssenceBorderedCard
 import com.fgo.bond.app.ui.components.FivePercentBondCeCard
 import com.fgo.bond.app.ui.components.ServantBorderedCard
+import com.fgo.bond.app.ui.pickers.collapseCeIdsForDisplay
+import com.fgo.bond.app.ui.pickers.countDistinctSelectedEntries
 import com.fgo.bond.core.model.AscensionRequirement
 import com.fgo.bond.core.model.BondEffectData
 import com.fgo.bond.core.model.BondEffectScope
@@ -305,6 +307,9 @@ fun SolverResultsTab(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        val supportAllowedCount = remember(activeOption.supportAllowedCes) {
+            countDistinctSelectedEntries(activeOption.supportAllowedCes)
+        }
         ResultsSummaryCard(
             quest = activeQuest,
             result = result,
@@ -312,6 +317,7 @@ fun SolverResultsTab(
             bandCount = scoreGroups.size,
             teapotTimes = displayTeapotTimes,
             bondNotFullOnly = activeOption.bondNotFullOnly,
+            supportAllowedCount = supportAllowedCount,
             isSolving = state.isSolving,
             runState = state.runState,
             status = statusPresentation,
@@ -403,8 +409,10 @@ fun SolverResultsTab(
     candidateCesDialogData?.let { cesSummary ->
         CandidateCesDialog(
             summary = cesSummary,
+            supportAllowedCes = activeOption.supportAllowedCes,
             quest = activeQuest,
             dataset = state.dataset,
+            account = state.account,
             hosts = state.hostConfig,
             onDismiss = { candidateCesDialogData = null }
         )
@@ -503,6 +511,7 @@ private fun ResultsSummaryCard(
     bandCount: Int,
     teapotTimes: Int,
     bondNotFullOnly: Boolean,
+    supportAllowedCount: Int,
     isSolving: Boolean,
     runState: SolverRunUiState,
     status: StatusPresentation,
@@ -632,13 +641,13 @@ private fun ResultsSummaryCard(
                 }
             }
 
-            // 候选池摘要行（从者数 + 礼装 M+ 可点击标签 + 已排满绊标识）
+            // 候选池摘要行（从者数 + 礼装 M+ 可点击标签 + 已排满绊 / 助战限定标识）
             val svtIds = result?.candidateSvtIds
             val candidateCes = result?.candidateCes
-            if (svtIds != null || candidateCes != null || bondNotFullOnly) {
+            if (svtIds != null || candidateCes != null || bondNotFullOnly || supportAllowedCount > 0) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (svtIds != null) {
@@ -691,6 +700,20 @@ private fun ResultsSummaryCard(
                                 text = "已排满绊",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (supportAllowedCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "助战限 ${supportAllowedCount} 项",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onPrimaryContainer,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
@@ -824,6 +847,10 @@ private fun SearchDetailsAccordion(
                     DiagnosticRow("固定 COST / COST 上限", costText)
                     DiagnosticRow("排除已满羁绊", if (option.bondNotFullOnly) "是" else "否")
                     DiagnosticRow("羁绊上限筛选", if (option.maxBond <= 0) "不限" else "< ${option.maxBond}")
+                    DiagnosticRow(
+                        "助战礼装候选",
+                        if (option.supportAllowedCes.isEmpty()) "不限" else "限定 ${countDistinctSelectedEntries(option.supportAllowedCes)} 项"
+                    )
                     DiagnosticRow("从者等价类", result?.servantClassCount?.let(::formatInt) ?: "—")
                     DiagnosticRow("礼装等价类", result?.ownedCeClassCount?.let(::formatInt) ?: "—")
                     DiagnosticRow(
@@ -2153,14 +2180,20 @@ private fun FreeCeInfoDialog(
 @Composable
 private fun CandidateCesDialog(
     summary: CandidateCesSummary,
+    supportAllowedCes: Set<Int>,
     quest: QuestPhaseData?,
     dataset: CompactBondDataset?,
+    account: UserAccountProfile?,
     hosts: HostConfig,
     onDismiss: () -> Unit
 ) {
+    val supportDisplayIds = remember(supportAllowedCes, dataset, account) {
+        collapseCeIdsForDisplay(supportAllowedCes, dataset, account).toList()
+    }
     val hasAny = summary.traitRestricted.isNotEmpty() ||
         summary.limited.isNotEmpty() ||
-        summary.repeatable.isNotEmpty()
+        summary.repeatable.isNotEmpty() ||
+        supportDisplayIds.isNotEmpty()
 
     val (flatFiveRepeatable, otherRepeatable) = remember(summary.repeatable, quest, dataset) {
         summary.repeatable.partition { ceId ->
@@ -2201,6 +2234,16 @@ private fun CandidateCesDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
+                    if (supportDisplayIds.isNotEmpty()) {
+                        CandidateCeGroupSection(
+                            title = "助战限定礼装（${supportDisplayIds.size}）",
+                            subtitle = "助战自由礼装位仅从以下指定候选中选择",
+                            ceIds = supportDisplayIds,
+                            badgeOverlay = "助",
+                            dataset = dataset,
+                            hosts = hosts
+                        )
+                    }
                     if (summary.traitRestricted.isNotEmpty()) {
                         CandidateCeGroupSection(
                             title = "特性羁绊礼装（${summary.traitRestricted.size}）",

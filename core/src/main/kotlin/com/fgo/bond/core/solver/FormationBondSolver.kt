@@ -43,7 +43,8 @@ internal class FormationBondSolverImpl(private val dataset: CompactBondDataset) 
                 campaigns = option.campaigns.mapValues { (_, values) -> values.toMap() },
                 svtBonus = option.svtBonus.toList(),
                 excludedSvts = option.excludedSvts.toSet(),
-                excludedCes = option.excludedCes.toSet()
+                excludedCes = option.excludedCes.toSet(),
+                supportAllowedCes = option.supportAllowedCes.toSet()
             )
             val accountSnapshot = account?.copy(
                 ownedServants = account.ownedServants.toMap(),

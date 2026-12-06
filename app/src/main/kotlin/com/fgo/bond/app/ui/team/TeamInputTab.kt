@@ -39,7 +39,8 @@ import com.fgo.bond.app.ui.pickers.CraftEssencePickerSheet
 import com.fgo.bond.app.ui.pickers.QuestPickerDialog
 import com.fgo.bond.app.ui.pickers.ServantPickerSheet
 import com.fgo.bond.app.ui.pickers.SlotEditorSheet
-import com.fgo.bond.app.ui.pickers.findOwnedCe
+import com.fgo.bond.app.ui.pickers.collapseCeIdsForDisplay
+import com.fgo.bond.app.ui.pickers.countDistinctSelectedEntries
 import com.fgo.bond.app.ui.pickers.mergedCeSeriesFor
 import com.fgo.bond.core.model.*
 import com.fgo.bond.core.rules.BondGrandRules
@@ -74,6 +75,7 @@ fun TeamInputTab(
     var pendingMaxServantsReduction by remember { mutableStateOf<Int?>(null) }
     var showExcludeSvtPicker by remember { mutableStateOf(false) }
     var showExcludeCePicker by remember { mutableStateOf(false) }
+    var showSupportAllowedCePicker by remember { mutableStateOf(false) }
     var showMaxBondListDialog by remember { mutableStateOf(false) }
     var numberDialog by remember { mutableStateOf<NumberDialogState?>(null) }
 
@@ -83,6 +85,9 @@ fun TeamInputTab(
         state.account?.masterLevel?.takeIf { it > 0 }?.let { state.dataset?.userLevel?.get(it) }
     }
     val effectiveMaxCost = state.option.maxCost ?: defaultMaxCost
+    val supportAllowedCount = remember(state.option.supportAllowedCes) {
+        countDistinctSelectedEntries(state.option.supportAllowedCes)
+    }
     val maxBondServants = remember(state.account, state.dataset) {
         state.account?.ownedServants?.values
             ?.filter { it.owned && it.isReachBondLimit && (state.dataset == null || state.dataset.servants[it.svtId]?.isUserSvt == true) }
@@ -119,6 +124,8 @@ fun TeamInputTab(
                 FormationSection(
                     state = state,
                     reachBondLimitCount = reachBondLimitCount,
+                    supportAllowedCount = supportAllowedCount,
+                    onOpenSupportAllowedCes = { showSupportAllowedCePicker = true },
                     onToggleBondNotFullOnly = { actions.setBondNotFullOnly(!state.option.bondNotFullOnly) },
                     onSlotClick = { editingSlotPosition = it },
                     onClearServants = {
@@ -185,6 +192,81 @@ fun TeamInputTab(
                     onEditMaxBond = { numberDialog = NumberDialogState.MaxBond }
                 )
             }
+            item(key = "support_allowed_ces_card") {
+                Spacer(Modifier.height(10.dp))
+                val collapsedSupportAllowedCeIds = remember(state.option.supportAllowedCes, state.dataset, state.account) {
+                    collapseCeIdsForDisplay(state.option.supportAllowedCes, state.dataset, state.account)
+                }
+                ExcludedGridCard(
+                    title = "助战 - 礼装候选",
+                    ids = collapsedSupportAllowedCeIds,
+                    onAddClick = { showSupportAllowedCePicker = true },
+                    headerAction = {
+                        if (supportAllowedCount > 0) {
+                            Text(
+                                text = "清空($supportAllowedCount)",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { actions.setSupportAllowedCes(emptySet()) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        } else {
+                            Text(
+                                text = "不限",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp)
+                            )
+                        }
+                    },
+                    subHeader = {
+                        val isLimited = supportAllowedCount > 0
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (isLimited) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                )
+                                .clickable { showSupportAllowedCePicker = true }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isLimited) {
+                                    "助战自由位仅从以下 $supportAllowedCount 项礼装中选择（点击卡片移除）"
+                                } else {
+                                    "当前不限助战礼装；点击 + 可限定助战只能选指定礼装"
+                                },
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = if (isLimited) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                ) { id, mod ->
+                    val ce = state.dataset?.craftEssences?.get(id)
+                    val series = mergedCeSeriesFor(id)
+                    val removeIds = series?.memberIds ?: setOf(id)
+                    CraftEssenceBorderedCard(
+                        ce = ce,
+                        hosts = state.hostConfig,
+                        limitBreak = true,
+                        badgeText = series?.shortBadge ?: if (ce == null) "#$id" else null,
+                        modifier = mod.clickable { actions.setSupportAllowedCes(state.option.supportAllowedCes - removeIds) }
+                    )
+                }
+            }
             item(key = "excluded_servants_card") {
                 Spacer(Modifier.height(10.dp))
                 ExcludedGridCard(
@@ -223,21 +305,7 @@ fun TeamInputTab(
             item(key = "excluded_ces_card") {
                 Spacer(Modifier.height(10.dp))
                 val collapsedExcludedCeIds = remember(state.option.excludedCes, state.dataset, state.account) {
-                    val seenSeries = HashSet<String>()
-                    val displayIds = LinkedHashSet<Int>()
-                    for (id in state.option.excludedCes.sorted()) {
-                        val series = mergedCeSeriesFor(id)
-                        if (series != null) {
-                            if (seenSeries.add(series.key)) {
-                                val members = series.memberIds.mapNotNull { state.dataset?.craftEssences?.get(it) }.sortedBy { it.id }
-                                val ownedRep = members.firstOrNull { findOwnedCe(state.account, it)?.owned == true }
-                                displayIds.add(ownedRep?.id ?: members.firstOrNull()?.id ?: id)
-                            }
-                        } else {
-                            displayIds.add(id)
-                        }
-                    }
-                    displayIds
+                    collapseCeIdsForDisplay(state.option.excludedCes, state.dataset, state.account)
                 }
                 ExcludedGridCard("排除 - 概念礼装", collapsedExcludedCeIds, { showExcludeCePicker = true }) { id, mod ->
                     val ce = state.dataset?.craftEssences?.get(id)
@@ -327,6 +395,20 @@ fun TeamInputTab(
             activeEventId = state.resolvedQuest?.logicEventId ?: 0,
             onMultiConfirm = { showExcludeCePicker = false; actions.setExcludedCes(it) },
             onDismiss = { showExcludeCePicker = false }
+        )
+    }
+    if (showSupportAllowedCePicker) {
+        CraftEssencePickerSheet(
+            dataset = state.dataset,
+            account = state.account,
+            hostConfig = state.hostConfig,
+            title = "助战 - 礼装候选",
+            multiSelect = true,
+            initialSelectedIds = state.option.supportAllowedCes,
+            defaultBondFilterOnly = true,
+            activeEventId = state.resolvedQuest?.logicEventId ?: 0,
+            onMultiConfirm = { showSupportAllowedCePicker = false; actions.setSupportAllowedCes(it) },
+            onDismiss = { showSupportAllowedCePicker = false }
         )
     }
     if (showMaxBondListDialog) {
@@ -563,6 +645,8 @@ private fun QuestWarningStrip(message: String, enabled: Boolean, onRetry: () -> 
 private fun FormationSection(
     state: MainUiState,
     reachBondLimitCount: Int,
+    supportAllowedCount: Int,
+    onOpenSupportAllowedCes: () -> Unit,
     onToggleBondNotFullOnly: () -> Unit,
     onSlotClick: (Int) -> Unit,
     onClearServants: () -> Unit,
@@ -574,12 +658,21 @@ private fun FormationSection(
     ChaldeaSectionHeader(
         title = "队伍",
         trailing = {
-            BondNotFullTogglePill(
-                enabled = state.option.bondNotFullOnly,
-                hasAccount = state.account != null,
-                reachBondLimitCount = reachBondLimitCount,
-                onToggle = onToggleBondNotFullOnly
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SupportAllowedCePill(
+                    selectedCount = supportAllowedCount,
+                    onClick = onOpenSupportAllowedCes
+                )
+                BondNotFullTogglePill(
+                    enabled = state.option.bondNotFullOnly,
+                    hasAccount = state.account != null,
+                    reachBondLimitCount = reachBondLimitCount,
+                    onToggle = onToggleBondNotFullOnly
+                )
+            }
         }
     )
     ChaldeaTileGroup {
@@ -1016,6 +1109,41 @@ private fun AccountFiltersSection(
             subtitle = if (state.account == null && state.option.favoriteSvtEquipOnly) "概念礼装 (已持有) · 需先导入账号" else "概念礼装 (已持有)",
             subtitleIsWarning = state.account == null && state.option.favoriteSvtEquipOnly
         )
+    }
+}
+
+@Composable
+private fun SupportAllowedCePill(
+    selectedCount: Int,
+    onClick: () -> Unit
+) {
+    val active = selectedCount > 0
+    val label = if (active) "助战限($selectedCount)" else "助战礼装"
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+        border = if (active) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            if (active) {
+                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(13.dp))
+            }
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1
+            )
+        }
     }
 }
 

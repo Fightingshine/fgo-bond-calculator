@@ -379,5 +379,79 @@ class ManualAndPreparationTest {
         val afterExclude = (excluded.candidateCes.traitRestricted + excluded.candidateCes.limited + excluded.candidateCes.repeatable).toSet()
         assertEquals(setOf(9308110, 9400980), afterExclude)
     }
+
+    @Test fun supportAllowedCesRestrictsSupportPoolOnlyAndHandlesSingleGrandAndLowBondExplicitly() = kotlinx.coroutines.runBlocking {
+        val data = CompactBondDataset(
+            servants = mapOf(
+                1 to ServantData(1, collectionNo = 1, cost = 7, baseTraits = listOf(100)),
+                2 to ServantData(2, collectionNo = 2, cost = 7, baseTraits = listOf(100))
+            ),
+            craftEssences = mapOf(
+                9407480 to CraftEssenceData(
+                    9407480, collectionNo = 1949, cost = 12, hasTraitBondEffect = true,
+                    normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 200, targetPartial = listOf(100))),
+                    mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 200, targetPartial = listOf(100)))
+                ),
+                9403520 to CraftEssenceData(
+                    9403520, collectionNo = 910, cost = 12,
+                    normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 10, support = BondEffectValues(rate = 30))),
+                    mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 50, support = BondEffectValues(rate = 150)))
+                ),
+                9401970 to CraftEssenceData(
+                    9401970, collectionNo = 330, cost = 12,
+                    normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 20)),
+                    mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, rate = 100))
+                ),
+                9400970 to CraftEssenceData(
+                    9400970, collectionNo = 99, cost = 5,
+                    normalBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, value = 50)),
+                    mlbBondEffects = listOf(BondEffectData(BondEffectScope.TEAM, value = 50))
+                )
+            )
+        )
+        val quest = QuestPhaseData(94151247, phase = 1, bond = 4748, isUseGrandBoard = true)
+        val formation = FormationSetup(
+            listOf(
+                FormationSlotInput(servantId = 1),
+                FormationSlotInput(servantId = 2),
+                FormationSlotInput(isSupport = true, grandSvt = true),
+                FormationSlotInput(),
+                FormationSlotInput(),
+                FormationSlotInput()
+            )
+        )
+        val solver = FormationBondSolver(data)
+
+        // 1. 限定助战只能选 9403520（午茶）与 9401970（午餐）：不能选更高加成的 9407480（20%），但己方仍可用 9407480
+        val twoAllowed = option().copy(
+            maxCost = 100,
+            maxServants = 3,
+            supportAllowedCes = setOf(9403520, 9401970)
+        )
+        val resTwo = requireNotNull(solver.solveProgressively(quest, formation, twoAllowed, null).last().result)
+        val bestTwo = requireNotNull(resTwo.best)
+        val supTwo = bestTwo.slots[2]
+        assertEquals(setOf(9403520, 9401970), setOfNotNull(supTwo.equip1?.id, supTwo.equip3?.id))
+        val ownCeIds = bestTwo.slots.filterNot { it.isSupport }.mapNotNull { it.equip1?.id }.toSet()
+        assertTrue(9407480 in ownCeIds, "己方自由礼装不应受助战限定影响，实际为 $ownCeIds")
+
+        // 验证 General 与 CE-First 路径结果一致
+        val resTwoGen = requireNotNull(
+            solver.solveProgressively(quest, formation, twoAllowed, null, forcePath = SolverPathMode.FORCE_GENERAL).last().result
+        )
+        assertEquals(bestTwo.totalBond, resTwoGen.best?.totalBond)
+
+        // 2. 冠位助战双槽但仅限定 1 张唯一礼装（9403520 午茶）：正常仅佩戴 1 张且不重复/不崩溃
+        val oneAllowed = twoAllowed.copy(supportAllowedCes = setOf(9403520))
+        val resOne = requireNotNull(solver.solveProgressively(quest, formation, oneAllowed, null).last().result)
+        val supOne = requireNotNull(resOne.best).slots[2]
+        assertEquals(listOf(9403520), listOfNotNull(supOne.equip1?.id, supOne.equip3?.id))
+
+        // 3. 显式限定高羁绊本下的 +50 英灵肖像（<5%）：仍被纳入助战候选
+        val lowBondAllowed = twoAllowed.copy(supportAllowedCes = setOf(9400970))
+        val resLow = requireNotNull(solver.solveProgressively(quest, formation, lowBondAllowed, null).last().result)
+        val supLow = requireNotNull(resLow.best).slots[2]
+        assertEquals(listOf(9400970), listOfNotNull(supLow.equip1?.id, supLow.equip3?.id))
+    }
 }
 
