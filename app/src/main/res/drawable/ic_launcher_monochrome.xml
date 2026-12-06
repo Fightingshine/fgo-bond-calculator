@@ -4,8 +4,40 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Clean 6-pointed Saint Quartz (hexagram) silhouette for Android 13+ themed icons -->
+    <!-- Outer official FGO bond badge ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.8"
+        android:pathData="M54,24 A30,30 0 1,0 54,84 A30,30 0 1,0 54,24 Z" />
+    <!-- Center main Bond diamond -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M54,23 L63.5,41.5 L83,41.5 L71,56 L77.5,73.5 L59.5,69 L54,85 L44.5,66.5 L25,66.5 L37,52 L30.5,34.5 L48.5,39 Z" />
+        android:pathData="M54,43 L64,54 L54,65 L44,54 Z" />
+    <!-- 4 cardinal diamonds (top, bottom, left, right) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,28 L61.5,35.5 L54,43 L46.5,35.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,65 L61.5,72.5 L54,80 L46.5,72.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M35.5,46.5 L43,54 L35.5,61.5 L28,54 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M72.5,46.5 L80,54 L72.5,61.5 L65,54 Z" />
+    <!-- 4 diagonal smaller diamonds -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M43,38 L47.5,42.5 L43,47 L38.5,42.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M65,38 L69.5,42.5 L65,47 L60.5,42.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M43,61 L47.5,65.5 L43,70 L38.5,65.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M65,61 L69.5,65.5 L65,70 L60.5,65.5 Z" />
 </vector>
