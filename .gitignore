@@ -13,3 +13,10 @@ local.properties
 *.jks
 *.keystore
 *.hprof
+
+# Build outputs & local references
+*.apk
+*.aab
+docs/界面截图/
+.DS_Store
+Thumbs.db

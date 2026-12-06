@@ -26,7 +26,7 @@
    - **5% 礼装统一归并一类**：自有位全部无条件全体 `+5%` 自由礼装（含自有位 `9403520` 午茶）归并为一个 5% 效果类；助战位无条件全体 `+5%` 同样归并为一类，而 `9403520` 在助战位提供 `+15%`，保留为独立 `+15%` 助战类。
    - **`provenOptimal` 证明域**：明确定义为“在**经本节 `<5%` 过滤与单类 5% 归并后的自由候选空间**内已证明达到最大总羁绊”（详见 §5.2 证明域说明与理论反例边界）。
 5. **界面与 Chaldea 1:1 一致**：
-   - 主界面完全复刻 Chaldea `FormationBondPage`（[formation_bond.dart](file:///E:/chat/chaldea/lib/app/modules/bond/formation_bond.dart)）与 `BondSolverResultsTab`（[results.dart](file:///E:/chat/chaldea/lib/app/modules/bond/solver/results.dart)）的顶部「编队 / 结果」双 Tab、分组卡片顺序、交互弹窗和诊断区；「抓包导入」与「数据更新」作为 TopAppBar 右侧二级入口。
+   - 主界面完全复刻 Chaldea `FormationBondPage`（[formation_bond.dart](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/bond/formation_bond.dart)）与 `BondSolverResultsTab`（[results.dart](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/bond/solver/results.dart)）的顶部「编队 / 结果」双 Tab、分组卡片顺序、交互弹窗和诊断区；「抓包导入」与「数据更新」作为 TopAppBar 右侧二级入口。
 
 ---
 
@@ -101,7 +101,7 @@ data class HostConfig(
 
 ### 3.2 关卡三层区分（元数据 / 阶段摘要 / 完整阶段）
 
-严格对齐 [quest.dart:432,2087](file:///E:/chat/chaldea/lib/models/gamedata/quest.dart#L432) 与 [formation_bond.dart:1032-1095](file:///E:/chat/chaldea/lib/app/modules/bond/formation_bond.dart#L1032-L1095)：
+严格对齐 [quest.dart:432,2087](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/quest.dart#L432) 与 [formation_bond.dart:1032-1095](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/bond/formation_bond.dart#L1032-L1095)：
 
 1. **`QuestMetadata`**（来源：`wars.*.json` 的 `spots[].quests` 或 `/nice/JP/quest/{id}`）：含 `id`, `nameCn`, `warId`, `chapterNameCn`, `type`, `afterClear`, `phases`, `phasesNoBattle`, `openedAt`, `closedAt`, `logicEventId`；用于输入裸 ID 校验与阶段选择（`phasesNoBattle` 禁用不可选）。
 2. **`QuestPhaseSummary`**（来源：`questPhaseDetails.*.json`）：含 `questId`, `phase`, `bond`；仅用于完整阶段未就绪时的基础羁绊预览，**不可直接进入求解器**。
@@ -116,35 +116,35 @@ data class HostConfig(
    - `svtIdToCollectionRemapByRegion`（如 `90086001 -> {CN: 102022, TW: 302023}`）作为源码内置映射常量直接移植；`svtAllowedExtraPassives` 与 `sameQuestRemap` 不参与羁绊求解或按 ID 查关重定向。
 2. **`baseFunctions`** (`baseFunctions.json`) & **`baseSkills`** (`baseSkills.json`)：
    - `baseFunctions` 保留最小函数索引：`funcId -> (isBondFunc, bondFuncData)`；
-   - `baseSkills` 保留最小技能索引：`skillId -> (name, actIndividuality, skillSvts: List<SkillSvtRef(svtId, num, priority, condLimitCount, strengthStatus)>, functions)`——保留 `skillSvts` 供按 `(svtId, num, priority)` 查找关联条件（[skill.dart:246](file:///E:/chat/chaldea/lib/models/gamedata/skill.dart#L246)）。
-   - **基表补全方向（严格对齐 [skill.dart:263](file:///E:/chat/chaldea/lib/models/gamedata/skill.dart#L263)、[func.dart:185](file:///E:/chat/chaldea/lib/models/gamedata/func.dart#L185)）**：若当前条目本身已完整（技能条目含 `type`、函数条目含 `funcType`），直接使用当前条目不查基表；**仅当条目缺失 `type` 或 `funcType` 时**，才读取 `baseSkills` / `baseFunctions` 中对应记录，并以**基表中的同名字段覆盖当前记录**（避免与源码方向相反）。
+   - `baseSkills` 保留最小技能索引：`skillId -> (name, actIndividuality, skillSvts: List<SkillSvtRef(svtId, num, priority, condLimitCount, strengthStatus)>, functions)`——保留 `skillSvts` 供按 `(svtId, num, priority)` 查找关联条件（[skill.dart:246](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/skill.dart#L246)）。
+   - **基表补全方向（严格对齐 [skill.dart:263](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/skill.dart#L263)、[func.dart:185](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/func.dart#L185)）**：若当前条目本身已完整（技能条目含 `type`、函数条目含 `funcType`），直接使用当前条目不查基表；**仅当条目缺失 `type` 或 `funcType` 时**，才读取 `baseSkills` / `baseFunctions` 中对应记录，并以**基表中的同名字段覆盖当前记录**（避免与源码方向相反）。
    - **严禁提前丢弃无羁绊技能引用**：
-     - **礼装身份标记（裁剪前计算）**：在读取礼装全部原始技能（按上条规则完成基表补全）时，立即计算 `hasTraitBondEffect: Boolean`（只要礼装任意原始技能含 `servantFriendshipUp` 函数且 `functvals` 或 `getOverwriteTvalsList()` 非空即为 `true`），存入 `CraftEssenceData.hasTraitBondEffect`，供 `BondCeIdentity.requiresUniqueOwnedIdentity` 直接读取，**严禁从普通/满破激活后的效果反推身份**（[bond_rules.dart:69-80](file:///E:/chat/chaldea/lib/app/modules/bond/bond_rules.dart#L69-L80)）。
-     - **礼装普通/满破激活技能**（[servant.dart:1110-1125](file:///E:/chat/chaldea/lib/models/gamedata/servant.dart#L1110-L1125)）：按 `skill.svt.num` 分组、组内按 `priority` 升序排列；筛选出**全部**满足 `condLimitCount == (mlb ? 4 : 0)` 的技能列表，若该筛选结果非空则替代该组，若为空则回退保留该组全部技能（不把 `priority` 当单胜者筛选）。随后从激活技能中提取 `servantFriendshipUp` 效果（含大流士肖像 `9401060` `self → TEAM` 修正）。
-     - **从者 `extraPassive` 活动被动**（[bond_rules.dart:183-197](file:///E:/chat/chaldea/lib/app/modules/bond/bond_rules.dart#L183-L197)）：跳过 `skillId == 970663`（梦火 15 绊被动）；先保留每个从者全部 `extraPassive` 的 `(skillId, num, priority, startedAt, endedAt, validEventIds /* 含 eventId 与 script.otherValidEventId */, bondEffects)`，即使某高优先级技能 `bondEffects` 为空也**必须保留其 `(num, priority, 时间窗, validEventIds)` 占位记录**，确保按 `num` 取最高 `priority` 胜者时高优先级非羁绊技能仍能正确覆盖低优先级羁绊技能。
+     - **礼装身份标记（裁剪前计算）**：在读取礼装全部原始技能（按上条规则完成基表补全）时，立即计算 `hasTraitBondEffect: Boolean`（只要礼装任意原始技能含 `servantFriendshipUp` 函数且 `functvals` 或 `getOverwriteTvalsList()` 非空即为 `true`），存入 `CraftEssenceData.hasTraitBondEffect`，供 `BondCeIdentity.requiresUniqueOwnedIdentity` 直接读取，**严禁从普通/满破激活后的效果反推身份**（[bond_rules.dart:69-80](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/bond/bond_rules.dart#L69-L80)）。
+     - **礼装普通/满破激活技能**（[servant.dart:1110-1125](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/servant.dart#L1110-L1125)）：按 `skill.svt.num` 分组、组内按 `priority` 升序排列；筛选出**全部**满足 `condLimitCount == (mlb ? 4 : 0)` 的技能列表，若该筛选结果非空则替代该组，若为空则回退保留该组全部技能（不把 `priority` 当单胜者筛选）。随后从激活技能中提取 `servantFriendshipUp` 效果（含大流士肖像 `9401060` `self → TEAM` 修正）。
+     - **从者 `extraPassive` 活动被动**（[bond_rules.dart:183-197](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/bond/bond_rules.dart#L183-L197)）：跳过 `skillId == 970663`（梦火 15 绊被动）；先保留每个从者全部 `extraPassive` 的 `(skillId, num, priority, startedAt, endedAt, validEventIds /* 含 eventId 与 script.otherValidEventId */, bondEffects)`，即使某高优先级技能 `bondEffects` 为空也**必须保留其 `(num, priority, 时间窗, validEventIds)` 占位记录**，确保按 `num` 取最高 `priority` 胜者时高优先级非羁绊技能仍能正确覆盖低优先级羁绊技能。
 3. **`servants`** (`servants.*.json`) + **`wiki.servants`** (`wiki.servants.*.json`) + **`entities`** (`entities.json`)：
    - 从者保留：`id`, `collectionNo`, `name`, `classId`, `type`（含 `isUserSvt` 变身例外判定）, `rarity`, `cost`, `traits`, `traitAdd(eventId, limitCount, traits)`, `ascensionAdd(individuality, individuality2, overwriteCost)`, `profile.costume(id, battleCharaId, costumeCollectionNo, name, overwriteCost, individuality)`, `extraPassive`（按上条规则保留）, `extraAssets.faces`, `script.transformInfo.saveTransform`。
-   - `wiki.servants` 裁剪保留 `collectionNo -> releasedAt`（供 `QUEST_CLOSED_AT` 沿 `collectionNo` 向前查找上一有效日期，[wiki_data.dart:77](file:///E:/chat/chaldea/lib/models/gamedata/wiki_data.dart#L77)）。
+   - `wiki.servants` 裁剪保留 `collectionNo -> releasedAt`（供 `QUEST_CLOSED_AT` 沿 `collectionNo` 向前查找上一有效日期，[wiki_data.dart:77](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/wiki_data.dart#L77)）。
    - `entities` 裁剪为最小字典 `id -> EntityBrief(name, faceUrl)`，供变身实体与头像回退。
 4. **`craftEssences`** (`craftEssences.*.json`)：保留全部礼装的 `id`, `collectionNo`, `name`, `rarity`, `cost`, `lvMax`, `faceUrl`, `isRegionSpecific`, `hasTraitBondEffect` 以及普通/满破已激活的羁绊效果列表。
 5. **`mappingData`** + **`mappingPatch`**：深度递归合并 `mappingPatch` 覆盖 `mappingData`，仅提取 `svt_names`, `ce_names`, `entity_names`, `event_names`, `war_names`, `quest_names`, `costume_names`, `skill_names`, `trait`, `event_trait`, `entity_release`, `costume_release`, `svt_trait_release`。
 6. **`wars`** (`wars.*.json`) + **`questGroups`** (`questGroups.json`) + **`questPhases`** (`questPhases.*.json`) + **`questPhaseDetails`** (`questPhaseDetails.*.json`)：
-   - `wars` 保留 `id`, `name`, `longName`, 原始 `eventId`, `flags`（用于 `eventReal`：当 `flags` 含 `mainScenario` 或 `id` 处于主线区间时 `eventReal = null`，**不读取 `extraWarEventMapping`**，[war.dart:177](file:///E:/chat/chaldea/lib/models/gamedata/war.dart#L177)）, `groups(id, questType, questAfterClear)` 及 `spots[].quests` 元数据；
-   - `questGroups` 按原始顺序保留 `type == eventQuest` 条目构建 `eventQuestGroups`；`logicEventId` 先取 `war.eventReal`，为空时取 `eventQuestGroups` 中首个非零匹配（不要求 `events[eventId]` 存在，[quest.dart:255](file:///E:/chat/chaldea/lib/models/gamedata/quest.dart#L255)）。
+   - `wars` 保留 `id`, `name`, `longName`, 原始 `eventId`, `flags`（用于 `eventReal`：当 `flags` 含 `mainScenario` 或 `id` 处于主线区间时 `eventReal = null`，**不读取 `extraWarEventMapping`**，[war.dart:177](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/war.dart#L177)）, `groups(id, questType, questAfterClear)` 及 `spots[].quests` 元数据；
+   - `questGroups` 按原始顺序保留 `type == eventQuest` 条目构建 `eventQuestGroups`；`logicEventId` 先取 `war.eventReal`，为空时取 `eventQuestGroups` 中首个非零匹配（不要求 `events[eventId]` 存在，[quest.dart:255](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/quest.dart#L255)）。
 7. **`events`** (`events.*.json`) + **`campaigns`** (`campaigns.json`)：
    - 按 `_fixGameData` 从两张表同时移除 `71543`、`71558`；
    - 保留 `id`, `name`, `shortName`, `startedAt`, `endedAt`, `campaignQuests(questId, phase, isExcepted)` 与 `campaigns` 中 `target == questFriendship` 的项（`idx`, `calcType`, `value`, `targetIds`, `warIds`, `warGroupIds`），其余庞大子树由 `JsonReader.skipValue()` 直接跳过。
 
 ### 3.4 实装参考、灵基回退与 Campaign 完整合同
 
-- **`hasCostume` 特性 ID**：固定为 **`2780`**（[common.dart:938](file:///E:/chat/chaldea/lib/models/gamedata/common.dart#L938)）。
+- **`hasCostume` 特性 ID**：固定为 **`2780`**（[common.dart:938](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/common.dart#L938)）。
 - **实装参考解析（`BondReleaseRules`）**：
-  - `QUEST_CLOSED_AT`：无有效关闭时间（`quest == null || closedAt <= 0 || closedAt >= kNeverClosedTimestamp (1800000000)`）时回退为 `JP`；有效时对自由从者按 `releasedAt <= quest.closedAt` 过滤（`releasedAt <= 0` 未知日期保留），而礼装实装、灵衣白名单、`hasCostume` 特性均按 **`JP` 规则**解析（[bond_rules.dart:89-158](file:///E:/chat/chaldea/lib/app/modules/bond/bond_rules.dart#L89-L158)）。
+  - `QUEST_CLOSED_AT`：无有效关闭时间（`quest == null || closedAt <= 0 || closedAt >= kNeverClosedTimestamp (1800000000)`）时回退为 `JP`；有效时对自由从者按 `releasedAt <= quest.closedAt` 过滤（`releasedAt <= 0` 未知日期保留），而礼装实装、灵衣白名单、`hasCostume` 特性均按 **`JP` 规则**解析（[bond_rules.dart:89-158](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/bond/bond_rules.dart#L89-L158)）。
   - `entityRelease.ofRegion(region)`：非 JP 地区自由候选查询时，表缺失或为空抛出 `ValidationError.ReleaseTableUnavailable(region)`；
-  - `costumeRelease.ofRegion(region)`：缺失或为空时按“未设灵衣白名单”处理；此时 `ascensionLimits` 除 `0..4` 与所有 `costumeCollectionNo > 0` 灵衣的 `battleCharaId` 外，还必须纳入 `ascensionAdd.individuality2` 与 `ascensionAdd.overwriteCost` 中经 `playableLimit` 校验合法的额外灵基键（[bond_rules.dart:108-125](file:///E:/chat/chaldea/lib/app/modules/bond/bond_rules.dart#L108-L125)）；非空时仅允许 `0..4` 与白名单内 `battleCharaId`。
+  - `costumeRelease.ofRegion(region)`：缺失或为空时按“未设灵衣白名单”处理；此时 `ascensionLimits` 除 `0..4` 与所有 `costumeCollectionNo > 0` 灵衣的 `battleCharaId` 外，还必须纳入 `ascensionAdd.individuality2` 与 `ascensionAdd.overwriteCost` 中经 `playableLimit` 校验合法的额外灵基键（[bond_rules.dart:108-125](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/bond/bond_rules.dart#L108-L125)）；非空时仅允许 `0..4` 与白名单内 `battleCharaId`。
   - `svtTraitRelease`：检查 `2780` 时，地区表缺失则放行，显式为空白名单则移除 `2780`。
-  - **`getAscended` 逐级回退规则**（[servant.dart:703-745](file:///E:/chat/chaldea/lib/models/gamedata/servant.dart#L703-L745)、[bond_rules.dart:138](file:///E:/chat/chaldea/lib/app/modules/bond/bond_rules.dart#L138)）：查询 `individuality2` 时严格按以下三级顺序查找——① `ascension[limit]` → ② `costume[limit]` → ③ 将 `limit` 转换为另一种灵衣键（`costume.id <-> battleCharaId`）后查 `costume[mappedKey]`；**每一级若返回空列表均视为未命中、继续向下回退**，仅当三级全部未命中时才回退到默认 `svt.traits`（`overwriteCost` 同理按三级查找首个非空值，全部未命中回退 `svt.cost`）；`traitAdd` 中 `limitCount == -1` 匹配全部灵基，其他值按 `battleCharaToLimitCount(limit)` 比较。
-- **Campaign 完整匹配、排序与计分合同**（[formation_bond_calc.dart:65-95](file:///E:/chat/chaldea/lib/app/modules/bond/formation_bond_calc.dart#L65-L95)、[event.dart:320](file:///E:/chat/chaldea/lib/models/gamedata/event.dart#L320)、[bond_rules.dart:160-180](file:///E:/chat/chaldea/lib/app/modules/bond/bond_rules.dart#L160-L180)）：
+  - **`getAscended` 逐级回退规则**（[servant.dart:703-745](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/servant.dart#L703-L745)、[bond_rules.dart:138](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/bond/bond_rules.dart#L138)）：查询 `individuality2` 时严格按以下三级顺序查找——① `ascension[limit]` → ② `costume[limit]` → ③ 将 `limit` 转换为另一种灵衣键（`costume.id <-> battleCharaId`）后查 `costume[mappedKey]`；**每一级若返回空列表均视为未命中、继续向下回退**，仅当三级全部未命中时才回退到默认 `svt.traits`（`overwriteCost` 同理按三级查找首个非空值，全部未命中回退 `svt.cost`）；`traitAdd` 中 `limitCount == -1` 匹配全部灵基，其他值按 `battleCharaToLimitCount(limit)` 比较。
+- **Campaign 完整匹配、排序与计分合同**（[formation_bond_calc.dart:65-95](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/bond/formation_bond_calc.dart#L65-L95)、[event.dart:320](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/event.dart#L320)、[bond_rules.dart:160-180](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/bond/bond_rules.dart#L160-L180)）：
   - **自定义基础羁绊模式（`quest.isCustom == true`）显式跳过全部 Campaign 发现与计分，同时也跳过全部从者活动被动（含时间窗覆盖 0 的技能）**。
   - 真实关卡发现条件：
     1. `event.startedAt < quest.closedAt && event.endedAt > quest.openedAt`（时间端点相等即排除）；
@@ -182,7 +182,7 @@ data class HostConfig(
 
 ## 4. 个人抓包导入规范（`core/sniff/`）
 
-严格对齐 [mst_data.dart:81-185](file:///E:/chat/chaldea/lib/models/gamedata/mst_data.dart#L81-L185)、[mst_tables.dart:31-840](file:///E:/chat/chaldea/lib/models/gamedata/mst_tables.dart#L31-L840) 与 [import_https_page.dart:46-1110](file:///E:/chat/chaldea/lib/app/modules/import_data/import_https_page.dart#L46-L1110)：
+严格对齐 [mst_data.dart:81-185](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/mst_data.dart#L81-L185)、[mst_tables.dart:31-840](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/mst_tables.dart#L31-L840) 与 [import_https_page.dart:46-1110](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/import_data/import_https_page.dart#L46-L1110)：
 
 ### 4.1 多格式解包与准入规则（`TopLoginDecoder`）
 
@@ -190,14 +190,14 @@ data class HostConfig(
 2. **解压与 Base64 探测**：按 `1F 8B`（gzip）、`78 01/5E/9C/DA`（zlib）、非 `{`/非 `ey`（raw deflate）解压 → UTF-8 `trim()` → 以 `ey` 开头时先仅解码合法 `%XX` 百分号转义（**绝不把 `+` 转空格**），再 Base64 解码 → JSON 解析。
 3. **响应准入（澄清 `encryptApi`）**：
    - 校验 `response` 数组中存在 `nid == "login"` 且 `resCode in setOf("00", "0")`；
-   - **即使响应对象中带有 `encryptApi` / `usk` 字段，只要整体已被成功解包为合法 JSON 且 `login` 成功，就正常继续导入**（字段存在本身不是拒绝条件，[mst_data.dart:181](file:///E:/chat/chaldea/lib/models/gamedata/mst_data.dart#L181)）；
+   - **即使响应对象中带有 `encryptApi` / `usk` 字段，只要整体已被成功解包为合法 JSON 且 `login` 成功，就正常继续导入**（字段存在本身不是拒绝条件，[mst_data.dart:181](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/mst_data.dart#L181)）；
    - 仅当字节/文本无法解析为 JSON 或缺少成功 `login` 时，抛出带中文说明的 `TopLoginParseException`（提示导出已解密的 `toplogin` 响应体）。
 4. **缓存三段合并顺序**：严格按 **`deleted → updated → replaced`** 应用 `cache` 字段（`replaced` 整表替换）；所有数值与数组解析兼容国服数字字符串（如 `"100100"`）与字符串化 JSON 数组（如 `costumeIds: "[100130]"`）。
 
 ### 4.2 主键、实例选择、冠位与仓库提交守卫（`TopLoginAccountExtractor` & `AccountRepository`）
 
 - **主键**：`userGame` 取首项；`userSvt`/`userSvtStorage` 主键实例 `id`；`userSvtCollection` 主键 `svtId`；`userSvtGrand` 主键 `grandGraphId`，通过 `userSvtId` 关联具体实例。保留 `friendCode: String` 与推断 `region`。
-- **退去与锁状态判定**（[import_https_page.dart:787](file:///E:/chat/chaldea/lib/app/modules/import_data/import_https_page.dart#L787)、[mst_tables.dart:537](file:///E:/chat/chaldea/lib/models/gamedata/mst_tables.dart#L537)）：
+- **退去与锁状态判定**（[import_https_page.dart:787](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/import_data/import_https_page.dart#L787)、[mst_tables.dart:537](https://github.com/chaldea-center/chaldea/blob/main/lib/models/gamedata/mst_tables.dart#L537)）：
   - 退去/销毁实例**始终排除**；
   - 锁标记优先读取 `isLock`（若字段存在且非空），仅当 `isLock` 缺失时回退读 `status` 锁位。
 - **组排序与主卡选择顺序（严格对齐 `import_https_page.dart:881-928, 1058-1070`）**：
@@ -226,7 +226,7 @@ data class HostConfig(
 - **两套评分语义**：
   1. `ManualBondCalculator`：用于「编队」Tab 实时预览，按用户当前编队槽位真实从者特性、全部活动被动（含 `ptFull`）与当前勾选状态计算；
   2. `SolverConcreteScorer`：用于求解器发布前见证核验、候选补全与结果详情——虚拟无特性助战、仅自有从者 `scope == SELF` 活动被动、自由助战礼装按 `_isFreeCeEffect` 过滤、`isBond15`/`isBondReachLimit` 仅作用于固定自有从者。
-- **精确回填合同 `SolvedTeam.applyTo`（严格对齐 [solver.dart:238-271](file:///E:/chat/chaldea/lib/app/modules/bond/solver/solver.dart#L238-L271)）**：
+- **精确回填合同 `SolvedTeam.applyTo`（严格对齐 [solver.dart:238-271](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/bond/solver/solver.dart#L238-L271)）**：
   - 截断清空 `option.maxServants.clamp(1, 6) .. 5` 尾部槽位；
   - 按 `slots` 逐位处理：
     - 若 `slot.isSupport`：清 `deck.servantId = null`、`deck.dispServantId = null`，仅写 `equip1`/`equip3` 后直接进入下一位（**不动该位 `svtBonus`**）；
@@ -552,7 +552,7 @@ class FormationBondSolver(private val dataset: CompactBondDataset) {
 
 ## 7. 界面设计规范（1:1 对齐 Chaldea）
 
-完全复刻 [formation_bond.dart](file:///E:/chat/chaldea/lib/app/modules/bond/formation_bond.dart) 与 [results.dart](file:///E:/chat/chaldea/lib/app/modules/bond/solver/results.dart)：
+完全复刻 [formation_bond.dart](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/bond/formation_bond.dart) 与 [results.dart](https://github.com/chaldea-center/chaldea/blob/main/lib/app/modules/bond/solver/results.dart)：
 
 - **顶部结构**：`TopAppBar("队伍羁绊")` + 右侧「抓包导入 / 数据更新」图标按钮 + 顶部双 Tab「**编队** | **结果**」。
 - **首次助战初始化**：仅在首次初始化且 6 个槽位全空时将第 3 位预设为空助战；序列化往返严格保留 0/1/多助战，绝不自动回填。
