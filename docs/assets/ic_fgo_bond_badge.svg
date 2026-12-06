@@ -1,0 +1,399 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="coreBg" cx="50%" cy="48%" r="52%">
+      <stop offset="0%" stop-color="#193454"/>
+      <stop offset="68%" stop-color="#0D1E34"/>
+      <stop offset="100%" stop-color="#061220"/>
+    </radialGradient>
+    <linearGradient id="ringRainbow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF580"/>
+      <stop offset="18%" stop-color="#F2EC6A"/>
+      <stop offset="38%" stop-color="#6AF0B4"/>
+      <stop offset="58%" stop-color="#4FD4F0"/>
+      <stop offset="80%" stop-color="#769FE6"/>
+      <stop offset="100%" stop-color="#B890D4"/>
+    </linearGradient>
+    <linearGradient id="ringBevel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.65"/>
+      <stop offset="30%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="65%" stop-color="#000000" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.30"/>
+    </linearGradient>
+    <radialGradient id="centerAura" cx="50%" cy="50%" r="38%">
+      <stop offset="0%" stop-color="#74F2B8" stop-opacity="0.32"/>
+      <stop offset="55%" stop-color="#2E86C8" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#0A1A2C" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="gemShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#020810" flood-opacity="0.68"/>
+    </filter>
+    <filter id="softBlur" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+    
+    <linearGradient id="d_tl_top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFC4"/>
+      <stop offset="100%" stop-color="#F4DF5A"/>
+    </linearGradient>
+    <linearGradient id="d_tl_bot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#D8B832"/>
+      <stop offset="100%" stop-color="#FFF296"/>
+    </linearGradient>
+    <linearGradient id="d_tl_bezel" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#FFFBE0"/>
+      <stop offset="100%" stop-color="#D6CE98"/>
+    </linearGradient>
+    
+        <radialGradient id="d_tl_glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#FFFFE4" stop-opacity="0.95"/>
+          <stop offset="48%" stop-color="#F6DF58" stop-opacity="0.58"/>
+          <stop offset="100%" stop-color="#F6DF58" stop-opacity="0"/>
+        </radialGradient>
+        
+    <linearGradient id="d_tr_top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFC4"/>
+      <stop offset="100%" stop-color="#F4DF5A"/>
+    </linearGradient>
+    <linearGradient id="d_tr_bot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#D8B832"/>
+      <stop offset="100%" stop-color="#FFF296"/>
+    </linearGradient>
+    <linearGradient id="d_tr_bezel" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#FFFBE0"/>
+      <stop offset="100%" stop-color="#D6CE98"/>
+    </linearGradient>
+    
+        <radialGradient id="d_tr_glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#FFFFE4" stop-opacity="0.95"/>
+          <stop offset="48%" stop-color="#F6DF58" stop-opacity="0.58"/>
+          <stop offset="100%" stop-color="#F6DF58" stop-opacity="0"/>
+        </radialGradient>
+        
+    <linearGradient id="d_bl_top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#B4F0FF"/>
+      <stop offset="100%" stop-color="#50C6F6"/>
+    </linearGradient>
+    <linearGradient id="d_bl_bot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2086D4"/>
+      <stop offset="100%" stop-color="#84DCFF"/>
+    </linearGradient>
+    <linearGradient id="d_bl_bezel" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#E2F6FF"/>
+      <stop offset="100%" stop-color="#9ACAE8"/>
+    </linearGradient>
+    
+        <radialGradient id="d_bl_glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#D8F8FF" stop-opacity="0.95"/>
+          <stop offset="48%" stop-color="#48C0F6" stop-opacity="0.58"/>
+          <stop offset="100%" stop-color="#48C0F6" stop-opacity="0"/>
+        </radialGradient>
+        
+    <linearGradient id="d_br_top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#B4F0FF"/>
+      <stop offset="100%" stop-color="#50C6F6"/>
+    </linearGradient>
+    <linearGradient id="d_br_bot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2086D4"/>
+      <stop offset="100%" stop-color="#84DCFF"/>
+    </linearGradient>
+    <linearGradient id="d_br_bezel" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#E2F6FF"/>
+      <stop offset="100%" stop-color="#9ACAE8"/>
+    </linearGradient>
+    
+        <radialGradient id="d_br_glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#D8F8FF" stop-opacity="0.95"/>
+          <stop offset="48%" stop-color="#48C0F6" stop-opacity="0.58"/>
+          <stop offset="100%" stop-color="#48C0F6" stop-opacity="0"/>
+        </radialGradient>
+        
+    <linearGradient id="d_top_top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFC0"/>
+      <stop offset="100%" stop-color="#F8E552"/>
+    </linearGradient>
+    <linearGradient id="d_top_bot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#E2BA28"/>
+      <stop offset="100%" stop-color="#FFF390"/>
+    </linearGradient>
+    <linearGradient id="d_top_bezel" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#FFFCE4"/>
+      <stop offset="100%" stop-color="#DDD49E"/>
+    </linearGradient>
+    
+        <radialGradient id="d_top_glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#FFFEE0" stop-opacity="0.95"/>
+          <stop offset="48%" stop-color="#F7DE4A" stop-opacity="0.58"/>
+          <stop offset="100%" stop-color="#F7DE4A" stop-opacity="0"/>
+        </radialGradient>
+        
+    <linearGradient id="d_left_top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9AF5CE"/>
+      <stop offset="100%" stop-color="#2BB88A"/>
+    </linearGradient>
+    <linearGradient id="d_left_bot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0C5E9E"/>
+      <stop offset="100%" stop-color="#50C4EC"/>
+    </linearGradient>
+    <linearGradient id="d_left_bezel" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#DAF6FF"/>
+      <stop offset="100%" stop-color="#94CBE6"/>
+    </linearGradient>
+    
+        <radialGradient id="d_left_glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#8CF6D8" stop-opacity="0.95"/>
+          <stop offset="48%" stop-color="#24B0C8" stop-opacity="0.58"/>
+          <stop offset="100%" stop-color="#24B0C8" stop-opacity="0"/>
+        </radialGradient>
+        
+    <linearGradient id="d_right_top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9AF5CE"/>
+      <stop offset="100%" stop-color="#2BB88A"/>
+    </linearGradient>
+    <linearGradient id="d_right_bot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0C5E9E"/>
+      <stop offset="100%" stop-color="#50C4EC"/>
+    </linearGradient>
+    <linearGradient id="d_right_bezel" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#DAF6FF"/>
+      <stop offset="100%" stop-color="#94CBE6"/>
+    </linearGradient>
+    
+        <radialGradient id="d_right_glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#8CF6D8" stop-opacity="0.95"/>
+          <stop offset="48%" stop-color="#24B0C8" stop-opacity="0.58"/>
+          <stop offset="100%" stop-color="#24B0C8" stop-opacity="0"/>
+        </radialGradient>
+        
+    <linearGradient id="d_bot_top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ECCEFA"/>
+      <stop offset="100%" stop-color="#BC8CE0"/>
+    </linearGradient>
+    <linearGradient id="d_bot_bot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8E64C8"/>
+      <stop offset="100%" stop-color="#E6D2F6"/>
+    </linearGradient>
+    <linearGradient id="d_bot_bezel" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#F4EAFF"/>
+      <stop offset="100%" stop-color="#C2B0E0"/>
+    </linearGradient>
+    
+        <radialGradient id="d_bot_glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#F6E4FF" stop-opacity="0.95"/>
+          <stop offset="48%" stop-color="#C088E6" stop-opacity="0.58"/>
+          <stop offset="100%" stop-color="#C088E6" stop-opacity="0"/>
+        </radialGradient>
+        
+    <linearGradient id="d_mid_top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9AF6B6"/>
+      <stop offset="100%" stop-color="#2CC894"/>
+    </linearGradient>
+    <linearGradient id="d_mid_bot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0E72AD"/>
+      <stop offset="100%" stop-color="#6CE0F8"/>
+    </linearGradient>
+    <linearGradient id="d_mid_bezel" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#EAFAFF"/>
+      <stop offset="100%" stop-color="#A2D4EC"/>
+    </linearGradient>
+    
+        <radialGradient id="d_mid_glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#FFF678" stop-opacity="0.95"/>
+          <stop offset="48%" stop-color="#68F29C" stop-opacity="0.58"/>
+          <stop offset="100%" stop-color="#68F29C" stop-opacity="0"/>
+        </radialGradient>
+        
+  </defs>
+
+  <!-- Official FGO Bond Badge outer black contour -->
+  <circle cx="512" cy="512" r="490" fill="#050C15"/>
+  <!-- Thick glossy rainbow-gold metallic outer ring -->
+  <circle cx="512" cy="512" r="476" fill="url(#ringRainbow)"/>
+  <circle cx="512" cy="512" r="476" fill="url(#ringBevel)"/>
+  <!-- Outer specular ring highlight & dark inner groove -->
+  <circle cx="512" cy="512" r="466" fill="none" stroke="#FFFFFF" stroke-opacity="0.52" stroke-width="6"/>
+  <circle cx="512" cy="512" r="422" fill="none" stroke="#0B2236" stroke-opacity="0.55" stroke-width="8"/>
+  <circle cx="512" cy="512" r="412" fill="#061220"/>
+  <circle cx="512" cy="512" r="405" fill="url(#coreBg)"/>
+  <circle cx="512" cy="512" r="405" fill="url(#centerAura)"/>
+  <circle cx="512" cy="512" r="412" fill="none" stroke="#B6E4F8" stroke-opacity="0.38" stroke-width="4"/>
+
+  
+    <g filter="url(#gemShadow)">
+      <polygon points="326.4,239.4 405.8,322.6 326.4,405.8 247.0,322.6" fill="url(#d_tl_bezel)" stroke="#081524" stroke-width="5.2" stroke-linejoin="round"/>
+      <polygon points="326.4,258.5 387.5,322.6 265.3,322.6" fill="url(#d_tl_top)"/>
+      <polygon points="265.3,322.6 387.5,322.6 326.4,386.6" fill="url(#d_tl_bot)"/>
+      <!-- 3D crystal bevel facets -->
+      <polygon points="326.4,258.5 326.4,286.0 291.5,322.6 265.3,322.6" fill="#FFFFFF" opacity="0.28"/>
+      <polygon points="326.4,258.5 387.5,322.6 361.3,322.6 326.4,286.0" fill="#FFFFFF" opacity="0.14"/>
+      <polygon points="265.3,322.6 291.5,322.6 326.4,359.2 326.4,386.6" fill="#041528" opacity="0.22"/>
+      <polygon points="387.5,322.6 326.4,386.6 326.4,359.2 361.3,322.6" fill="#FFFFFF" opacity="0.10"/>
+      <!-- Mid horizon reflection band (signature FGO gem look) -->
+      <polygon points="326.4,286.0 361.3,322.6 291.5,322.6" fill="#FFFFFF" opacity="0.30"/>
+      <line x1="265.3" y1="322.6" x2="387.5" y2="322.6" stroke="#062844" stroke-opacity="0.28" stroke-width="3.2"/>
+      <line x1="265.3" y1="320.6" x2="387.5" y2="320.6" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="2.0"/>
+      <polygon points="326.4,258.5 387.5,322.6 326.4,386.6 265.3,322.6" fill="url(#d_tl_glow)"/>
+      
+      <polygon points="326.4,258.5 387.5,322.6 326.4,386.6 265.3,322.6" fill="none" stroke="#FFFFFF" stroke-opacity="0.50" stroke-width="2.0" stroke-linejoin="round"/>
+    </g>
+    
+    <g filter="url(#gemShadow)">
+      <polygon points="697.6,239.4 777.0,322.6 697.6,405.8 618.2,322.6" fill="url(#d_tr_bezel)" stroke="#081524" stroke-width="5.2" stroke-linejoin="round"/>
+      <polygon points="697.6,258.5 758.7,322.6 636.5,322.6" fill="url(#d_tr_top)"/>
+      <polygon points="636.5,322.6 758.7,322.6 697.6,386.6" fill="url(#d_tr_bot)"/>
+      <!-- 3D crystal bevel facets -->
+      <polygon points="697.6,258.5 697.6,286.0 662.7,322.6 636.5,322.6" fill="#FFFFFF" opacity="0.28"/>
+      <polygon points="697.6,258.5 758.7,322.6 732.5,322.6 697.6,286.0" fill="#FFFFFF" opacity="0.14"/>
+      <polygon points="636.5,322.6 662.7,322.6 697.6,359.2 697.6,386.6" fill="#041528" opacity="0.22"/>
+      <polygon points="758.7,322.6 697.6,386.6 697.6,359.2 732.5,322.6" fill="#FFFFFF" opacity="0.10"/>
+      <!-- Mid horizon reflection band (signature FGO gem look) -->
+      <polygon points="697.6,286.0 732.5,322.6 662.7,322.6" fill="#FFFFFF" opacity="0.30"/>
+      <line x1="636.5" y1="322.6" x2="758.7" y2="322.6" stroke="#062844" stroke-opacity="0.28" stroke-width="3.2"/>
+      <line x1="636.5" y1="320.6" x2="758.7" y2="320.6" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="2.0"/>
+      <polygon points="697.6,258.5 758.7,322.6 697.6,386.6 636.5,322.6" fill="url(#d_tr_glow)"/>
+      
+      <polygon points="697.6,258.5 758.7,322.6 697.6,386.6 636.5,322.6" fill="none" stroke="#FFFFFF" stroke-opacity="0.50" stroke-width="2.0" stroke-linejoin="round"/>
+    </g>
+    
+    <g filter="url(#gemShadow)">
+      <polygon points="326.4,628.5 405.8,711.7 326.4,794.9 247.0,711.7" fill="url(#d_bl_bezel)" stroke="#081524" stroke-width="5.2" stroke-linejoin="round"/>
+      <polygon points="326.4,647.6 387.5,711.7 265.3,711.7" fill="url(#d_bl_top)"/>
+      <polygon points="265.3,711.7 387.5,711.7 326.4,775.7" fill="url(#d_bl_bot)"/>
+      <!-- 3D crystal bevel facets -->
+      <polygon points="326.4,647.6 326.4,675.1 291.5,711.7 265.3,711.7" fill="#FFFFFF" opacity="0.28"/>
+      <polygon points="326.4,647.6 387.5,711.7 361.3,711.7 326.4,675.1" fill="#FFFFFF" opacity="0.14"/>
+      <polygon points="265.3,711.7 291.5,711.7 326.4,748.3 326.4,775.7" fill="#041528" opacity="0.22"/>
+      <polygon points="387.5,711.7 326.4,775.7 326.4,748.3 361.3,711.7" fill="#FFFFFF" opacity="0.10"/>
+      <!-- Mid horizon reflection band (signature FGO gem look) -->
+      <polygon points="326.4,675.1 361.3,711.7 291.5,711.7" fill="#FFFFFF" opacity="0.30"/>
+      <line x1="265.3" y1="711.7" x2="387.5" y2="711.7" stroke="#062844" stroke-opacity="0.28" stroke-width="3.2"/>
+      <line x1="265.3" y1="709.7" x2="387.5" y2="709.7" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="2.0"/>
+      <polygon points="326.4,647.6 387.5,711.7 326.4,775.7 265.3,711.7" fill="url(#d_bl_glow)"/>
+      
+      <polygon points="326.4,647.6 387.5,711.7 326.4,775.7 265.3,711.7" fill="none" stroke="#FFFFFF" stroke-opacity="0.50" stroke-width="2.0" stroke-linejoin="round"/>
+    </g>
+    
+    <g filter="url(#gemShadow)">
+      <polygon points="697.6,628.5 777.0,711.7 697.6,794.9 618.2,711.7" fill="url(#d_br_bezel)" stroke="#081524" stroke-width="5.2" stroke-linejoin="round"/>
+      <polygon points="697.6,647.6 758.7,711.7 636.5,711.7" fill="url(#d_br_top)"/>
+      <polygon points="636.5,711.7 758.7,711.7 697.6,775.7" fill="url(#d_br_bot)"/>
+      <!-- 3D crystal bevel facets -->
+      <polygon points="697.6,647.6 697.6,675.1 662.7,711.7 636.5,711.7" fill="#FFFFFF" opacity="0.28"/>
+      <polygon points="697.6,647.6 758.7,711.7 732.5,711.7 697.6,675.1" fill="#FFFFFF" opacity="0.14"/>
+      <polygon points="636.5,711.7 662.7,711.7 697.6,748.3 697.6,775.7" fill="#041528" opacity="0.22"/>
+      <polygon points="758.7,711.7 697.6,775.7 697.6,748.3 732.5,711.7" fill="#FFFFFF" opacity="0.10"/>
+      <!-- Mid horizon reflection band (signature FGO gem look) -->
+      <polygon points="697.6,675.1 732.5,711.7 662.7,711.7" fill="#FFFFFF" opacity="0.30"/>
+      <line x1="636.5" y1="711.7" x2="758.7" y2="711.7" stroke="#062844" stroke-opacity="0.28" stroke-width="3.2"/>
+      <line x1="636.5" y1="709.7" x2="758.7" y2="709.7" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="2.0"/>
+      <polygon points="697.6,647.6 758.7,711.7 697.6,775.7 636.5,711.7" fill="url(#d_br_glow)"/>
+      
+      <polygon points="697.6,647.6 758.7,711.7 697.6,775.7 636.5,711.7" fill="none" stroke="#FFFFFF" stroke-opacity="0.50" stroke-width="2.0" stroke-linejoin="round"/>
+    </g>
+    
+    <g filter="url(#gemShadow)">
+      <polygon points="512.0,75.5 642.6,211.2 512.0,346.9 381.4,211.2" fill="url(#d_top_bezel)" stroke="#081524" stroke-width="5.2" stroke-linejoin="round"/>
+      <polygon points="512.0,106.7 612.5,211.2 411.5,211.2" fill="url(#d_top_top)"/>
+      <polygon points="411.5,211.2 612.5,211.2 512.0,315.7" fill="url(#d_top_bot)"/>
+      <!-- 3D crystal bevel facets -->
+      <polygon points="512.0,106.7 512.0,151.5 454.6,211.2 411.5,211.2" fill="#FFFFFF" opacity="0.28"/>
+      <polygon points="512.0,106.7 612.5,211.2 569.4,211.2 512.0,151.5" fill="#FFFFFF" opacity="0.14"/>
+      <polygon points="411.5,211.2 454.6,211.2 512.0,270.9 512.0,315.7" fill="#041528" opacity="0.22"/>
+      <polygon points="612.5,211.2 512.0,315.7 512.0,270.9 569.4,211.2" fill="#FFFFFF" opacity="0.10"/>
+      <!-- Mid horizon reflection band (signature FGO gem look) -->
+      <polygon points="512.0,151.5 569.4,211.2 454.6,211.2" fill="#FFFFFF" opacity="0.30"/>
+      <line x1="411.5" y1="211.2" x2="612.5" y2="211.2" stroke="#062844" stroke-opacity="0.28" stroke-width="3.2"/>
+      <line x1="411.5" y1="209.2" x2="612.5" y2="209.2" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="2.0"/>
+      <polygon points="512.0,106.7 612.5,211.2 512.0,315.7 411.5,211.2" fill="url(#d_top_glow)"/>
+      
+        <path d="M 512.0,146.1 Q 512.0,211.2 574.7,211.2 Q 512.0,211.2 512.0,276.3 Q 512.0,211.2 449.3,211.2 Q 512.0,211.2 512.0,146.1 Z" fill="#FFFCE0" opacity="0.90"/>
+        <circle cx="512.0" cy="211.2" r="20.9" fill="#FFFDE8" opacity="0.92" filter="url(#softBlur)"/>
+        
+      <polygon points="512.0,106.7 612.5,211.2 512.0,315.7 411.5,211.2" fill="none" stroke="#FFFFFF" stroke-opacity="0.50" stroke-width="2.0" stroke-linejoin="round"/>
+    </g>
+    
+    <g filter="url(#gemShadow)">
+      <polygon points="207.4,384.0 337.9,517.1 207.4,650.2 76.8,517.1" fill="url(#d_left_bezel)" stroke="#081524" stroke-width="5.2" stroke-linejoin="round"/>
+      <polygon points="207.4,414.6 307.9,517.1 106.8,517.1" fill="url(#d_left_top)"/>
+      <polygon points="106.8,517.1 307.9,517.1 207.4,619.6" fill="url(#d_left_bot)"/>
+      <!-- 3D crystal bevel facets -->
+      <polygon points="207.4,414.6 207.4,458.5 149.9,517.1 106.8,517.1" fill="#FFFFFF" opacity="0.28"/>
+      <polygon points="207.4,414.6 307.9,517.1 264.8,517.1 207.4,458.5" fill="#FFFFFF" opacity="0.14"/>
+      <polygon points="106.8,517.1 149.9,517.1 207.4,575.7 207.4,619.6" fill="#041528" opacity="0.22"/>
+      <polygon points="307.9,517.1 207.4,619.6 207.4,575.7 264.8,517.1" fill="#FFFFFF" opacity="0.10"/>
+      <!-- Mid horizon reflection band (signature FGO gem look) -->
+      <polygon points="207.4,458.5 264.8,517.1 149.9,517.1" fill="#FFFFFF" opacity="0.30"/>
+      <line x1="106.8" y1="517.1" x2="307.9" y2="517.1" stroke="#062844" stroke-opacity="0.28" stroke-width="3.2"/>
+      <line x1="106.8" y1="515.1" x2="307.9" y2="515.1" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="2.0"/>
+      <polygon points="207.4,414.6 307.9,517.1 207.4,619.6 106.8,517.1" fill="url(#d_left_glow)"/>
+      
+      <polygon points="207.4,414.6 307.9,517.1 207.4,619.6 106.8,517.1" fill="none" stroke="#FFFFFF" stroke-opacity="0.50" stroke-width="2.0" stroke-linejoin="round"/>
+    </g>
+    
+    <g filter="url(#gemShadow)">
+      <polygon points="816.6,384.0 947.2,517.1 816.6,650.2 686.1,517.1" fill="url(#d_right_bezel)" stroke="#081524" stroke-width="5.2" stroke-linejoin="round"/>
+      <polygon points="816.6,414.6 917.2,517.1 716.1,517.1" fill="url(#d_right_top)"/>
+      <polygon points="716.1,517.1 917.2,517.1 816.6,619.6" fill="url(#d_right_bot)"/>
+      <!-- 3D crystal bevel facets -->
+      <polygon points="816.6,414.6 816.6,458.5 759.2,517.1 716.1,517.1" fill="#FFFFFF" opacity="0.28"/>
+      <polygon points="816.6,414.6 917.2,517.1 874.1,517.1 816.6,458.5" fill="#FFFFFF" opacity="0.14"/>
+      <polygon points="716.1,517.1 759.2,517.1 816.6,575.7 816.6,619.6" fill="#041528" opacity="0.22"/>
+      <polygon points="917.2,517.1 816.6,619.6 816.6,575.7 874.1,517.1" fill="#FFFFFF" opacity="0.10"/>
+      <!-- Mid horizon reflection band (signature FGO gem look) -->
+      <polygon points="816.6,458.5 874.1,517.1 759.2,517.1" fill="#FFFFFF" opacity="0.30"/>
+      <line x1="716.1" y1="517.1" x2="917.2" y2="517.1" stroke="#062844" stroke-opacity="0.28" stroke-width="3.2"/>
+      <line x1="716.1" y1="515.1" x2="917.2" y2="515.1" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="2.0"/>
+      <polygon points="816.6,414.6 917.2,517.1 816.6,619.6 716.1,517.1" fill="url(#d_right_glow)"/>
+      
+      <polygon points="816.6,414.6 917.2,517.1 816.6,619.6 716.1,517.1" fill="none" stroke="#FFFFFF" stroke-opacity="0.50" stroke-width="2.0" stroke-linejoin="round"/>
+    </g>
+    
+    <g filter="url(#gemShadow)">
+      <polygon points="512.0,691.2 642.6,825.6 512.0,960.0 381.4,825.6" fill="url(#d_bot_bezel)" stroke="#081524" stroke-width="5.2" stroke-linejoin="round"/>
+      <polygon points="512.0,722.1 612.5,825.6 411.5,825.6" fill="url(#d_bot_top)"/>
+      <polygon points="411.5,825.6 612.5,825.6 512.0,929.1" fill="url(#d_bot_bot)"/>
+      <!-- 3D crystal bevel facets -->
+      <polygon points="512.0,722.1 512.0,766.5 454.6,825.6 411.5,825.6" fill="#FFFFFF" opacity="0.28"/>
+      <polygon points="512.0,722.1 612.5,825.6 569.4,825.6 512.0,766.5" fill="#FFFFFF" opacity="0.14"/>
+      <polygon points="411.5,825.6 454.6,825.6 512.0,884.7 512.0,929.1" fill="#041528" opacity="0.22"/>
+      <polygon points="612.5,825.6 512.0,929.1 512.0,884.7 569.4,825.6" fill="#FFFFFF" opacity="0.10"/>
+      <!-- Mid horizon reflection band (signature FGO gem look) -->
+      <polygon points="512.0,766.5 569.4,825.6 454.6,825.6" fill="#FFFFFF" opacity="0.30"/>
+      <line x1="411.5" y1="825.6" x2="612.5" y2="825.6" stroke="#062844" stroke-opacity="0.28" stroke-width="3.2"/>
+      <line x1="411.5" y1="823.6" x2="612.5" y2="823.6" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="2.0"/>
+      <polygon points="512.0,722.1 612.5,825.6 512.0,929.1 411.5,825.6" fill="url(#d_bot_glow)"/>
+      
+      <polygon points="512.0,722.1 612.5,825.6 512.0,929.1 411.5,825.6" fill="none" stroke="#FFFFFF" stroke-opacity="0.50" stroke-width="2.0" stroke-linejoin="round"/>
+    </g>
+    
+    <g filter="url(#gemShadow)">
+      <polygon points="512.0,330.2 691.2,519.7 512.0,709.1 332.8,519.7" fill="url(#d_mid_bezel)" stroke="#081524" stroke-width="5.2" stroke-linejoin="round"/>
+      <polygon points="512.0,373.8 650.0,519.7 374.0,519.7" fill="url(#d_mid_top)"/>
+      <polygon points="374.0,519.7 650.0,519.7 512.0,665.5" fill="url(#d_mid_bot)"/>
+      <!-- 3D crystal bevel facets -->
+      <polygon points="512.0,373.8 512.0,436.3 433.2,519.7 374.0,519.7" fill="#FFFFFF" opacity="0.28"/>
+      <polygon points="512.0,373.8 650.0,519.7 590.8,519.7 512.0,436.3" fill="#FFFFFF" opacity="0.14"/>
+      <polygon points="374.0,519.7 433.2,519.7 512.0,603.0 512.0,665.5" fill="#041528" opacity="0.22"/>
+      <polygon points="650.0,519.7 512.0,665.5 512.0,603.0 590.8,519.7" fill="#FFFFFF" opacity="0.10"/>
+      <!-- Mid horizon reflection band (signature FGO gem look) -->
+      <polygon points="512.0,436.3 590.8,519.7 433.2,519.7" fill="#FFFFFF" opacity="0.30"/>
+      <line x1="374.0" y1="519.7" x2="650.0" y2="519.7" stroke="#062844" stroke-opacity="0.28" stroke-width="3.2"/>
+      <line x1="374.0" y1="517.7" x2="650.0" y2="517.7" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="2.0"/>
+      <polygon points="512.0,373.8 650.0,519.7 512.0,665.5 374.0,519.7" fill="url(#d_mid_glow)"/>
+      
+        <path d="M 512.0,428.7 Q 512.0,519.7 598.0,519.7 Q 512.0,519.7 512.0,610.6 Q 512.0,519.7 426.0,519.7 Q 512.0,519.7 512.0,428.7 Z" fill="#FFF9A8" opacity="0.90"/>
+        <circle cx="512.0" cy="519.7" r="28.7" fill="#FFFDE8" opacity="0.92" filter="url(#softBlur)"/>
+        
+      <polygon points="512.0,373.8 650.0,519.7 512.0,665.5 374.0,519.7" fill="none" stroke="#FFFFFF" stroke-opacity="0.50" stroke-width="2.0" stroke-linejoin="round"/>
+    </g>
+    
+</svg>
