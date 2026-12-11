@@ -128,6 +128,13 @@ fun TeamInputTab(
                     onOpenSupportAllowedCes = { showSupportAllowedCePicker = true },
                     onToggleBondNotFullOnly = { actions.setBondNotFullOnly(!state.option.bondNotFullOnly) },
                     onSlotClick = { editingSlotPosition = it },
+                    onRestoreSupportSlot = { targetPos ->
+                        val cur = state.formation.slots.getOrElse(targetPos) { FormationSlotInput() }
+                        actions.updateSlot(
+                            targetPos,
+                            cur.copy(servantId = null, dispServantId = null, isSupport = true)
+                        )
+                    },
                     onClearServants = {
                         for (pos in 0 until kSlotCount) {
                             val slot = state.formation.slots.getOrElse(pos) { FormationSlotInput() }
@@ -336,17 +343,27 @@ fun TeamInputTab(
         )
     }
     editingSlotPosition?.let { pos ->
+        val currentSlot = state.formation.slots.getOrElse(pos) { FormationSlotInput() }
+        val activeSlotLimit = state.option.maxServants.coerceIn(1, kSlotCount)
+        val hasOtherSupport = (0 until activeSlotLimit).any { i ->
+            i != pos && state.formation.slots.getOrNull(i)?.isSupport == true
+        }
         SlotEditorSheet(
             position = pos,
-            slot = state.formation.slots.getOrElse(pos) { FormationSlotInput() },
+            slot = currentSlot,
             dataset = state.dataset,
             account = state.account,
             hostConfig = state.hostConfig,
             questIsUseGrandBoard = state.effectiveQuestIsUseGrandBoard,
             activeEventId = state.resolvedQuest?.logicEventId ?: 0,
+            hasOtherSupport = hasOtherSupport,
             onEnableGrandBoard = { actions.setForceGrandBoard(true) },
             onSave = { editingSlotPosition = null; actions.updateSlot(pos, it) },
-            onClear = { editingSlotPosition = null; actions.updateSlot(pos, FormationSlotInput()) },
+            onClear = {
+                editingSlotPosition = null
+                // 助战位清空仅清空从者/礼装/冠位，保留助战标记，避免误把助战槽变成第 6 名自有从者
+                actions.updateSlot(pos, FormationSlotInput(isSupport = currentSlot.isSupport))
+            },
             onDismiss = { editingSlotPosition = null }
         )
     }
@@ -649,6 +666,7 @@ private fun FormationSection(
     onOpenSupportAllowedCes: () -> Unit,
     onToggleBondNotFullOnly: () -> Unit,
     onSlotClick: (Int) -> Unit,
+    onRestoreSupportSlot: (Int) -> Unit,
     onClearServants: () -> Unit,
     onClearCes: () -> Unit
 ) {
@@ -715,7 +733,12 @@ private fun FormationSection(
                         },
                         fontSize = 12.sp,
                         lineHeight = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = if (slot.isSupport && enabled) FontWeight.SemiBold else FontWeight.Normal,
+                        color = when {
+                            slot.isSupport && enabled -> MaterialTheme.colorScheme.primary
+                            svt == null && enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
@@ -742,6 +765,51 @@ private fun FormationSection(
                         Spacer(Modifier.height(2.dp))
                         CraftEssenceStripIcon(ce3, state.hostConfig, Modifier.fillMaxWidth(), slot.equip3?.limitBreak == true)
                     }
+                }
+            }
+
+            val hasSupportSlot = (0 until maxServants).any { pos ->
+                state.formation.slots.getOrNull(pos)?.isSupport == true
+            }
+            if (!hasSupportSlot) {
+                val suggestedSupportPos = listOf(2, 5, 4, 3, 1, 0)
+                    .filter { it < maxServants }
+                    .firstOrNull { pos -> state.formation.slots.getOrNull(pos)?.servantId == null }
+                    ?: (2.coerceAtMost(maxServants - 1))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "未设助战位：求解会按 $maxServants 名自有从者填充",
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "设 #${suggestedSupportPos + 1} 为助战",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onRestoreSupportSlot(suggestedSupportPos) }
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
                 }
             }
 

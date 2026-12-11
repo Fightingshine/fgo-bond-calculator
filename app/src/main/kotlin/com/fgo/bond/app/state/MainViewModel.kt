@@ -199,6 +199,15 @@ class MainViewModel(
             val oldSlot = oldSlots[position]
             val nextSlots = oldSlots.toMutableList()
             nextSlots[position] = slot
+            if (slot.isSupport && !oldSlot.isSupport) {
+                for (index in nextSlots.indices) {
+                    if (index == position) continue
+                    val other = nextSlots[index]
+                    if (other.isSupport && other.servantId == null && other.equip1 == null && other.equip2 == null && other.equip3 == null) {
+                        nextSlots[index] = other.copy(isSupport = false, grandSvt = false)
+                    }
+                }
+            }
 
             val nextBonuses = normalizeOption(state.option).svtBonus.toMutableList()
             val slotCleared = slot.servantId == null &&
@@ -208,15 +217,15 @@ class MainViewModel(
                 slot.equip3 == null &&
                 !slot.grandSvt
 
-            if (slotCleared) {
+            if (slotCleared || slot.isSupport) {
                 nextBonuses[position] = SlotCustomBonus()
-            } else if (!slot.isSupport && slot.servantId != null && slot.servantId != oldSlot.servantId) {
+            } else if (slot.servantId != null && slot.servantId != oldSlot.servantId) {
                 val owned = state.account?.ownedServants?.get(slot.servantId)?.takeIf { it.owned }
                 nextBonuses[position] = nextBonuses[position].copy(
                     isBond15 = owned != null && owned.friendshipRank >= 15,
                     isBondReachLimit = owned?.isReachBondLimit == true
                 )
-            } else if (slot.servantId == null && !slot.isSupport) {
+            } else if (slot.servantId == null) {
                 nextBonuses[position] = nextBonuses[position].copy(
                     isBond15 = false,
                     isBondReachLimit = false
@@ -233,7 +242,7 @@ class MainViewModel(
     override fun clearFormation() {
         updateSharedInput { state ->
             state.copy(
-                formation = FormationSetup(List(6) { FormationSlotInput() }),
+                formation = FormationSetup(),
                 option = state.option.copy(svtBonus = List(6) { SlotCustomBonus() })
             )
         }

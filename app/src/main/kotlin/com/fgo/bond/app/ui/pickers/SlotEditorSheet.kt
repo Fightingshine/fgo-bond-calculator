@@ -37,6 +37,7 @@ fun SlotEditorSheet(
     hostConfig: HostConfig,
     questIsUseGrandBoard: Boolean,
     activeEventId: Int = 0,
+    hasOtherSupport: Boolean = false,
     onEnableGrandBoard: () -> Unit = {},
     onSave: (FormationSlotInput) -> Unit,
     onClear: () -> Unit,
@@ -144,6 +145,12 @@ fun SlotEditorSheet(
                             text = "助战位在求解时作为虚拟助战处理，可仅配置礼装或留空交由求解器自动选择助战礼装。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (!hasOtherSupport) {
+                        Text(
+                            text = "注意：当前编队没有助战位，若保持「自有」则求解器会将全部空位按自有从者填充。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
@@ -402,7 +409,7 @@ fun SlotEditorSheet(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("清空槽位")
+                    Text(if (slot.isSupport) "清空内容" else "清空槽位")
                 }
 
                 Spacer(Modifier.weight(1f))
